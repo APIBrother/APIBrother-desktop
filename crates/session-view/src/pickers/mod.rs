@@ -346,6 +346,17 @@ impl Pickers {
             })
     }
 
+    /// brocode: the retired gateway models (`max`, `fast`, `lite`) are never listed, so a pick or a
+    /// session still naming one falls back to `brocode/pro` (`policy::Providers` in the CLI).
+    pub fn runnable_model(&self, m: ModelRef) -> ModelRef {
+        let listed = self.models.iter().any(|x| x.id == m.id && x.provider == m.provider);
+        if listed || self.models.is_empty() {
+            return m;
+        }
+        self.models.iter().find(|x| x.provider == "brocode" && x.id == "pro")
+            .map_or(m, |x| ModelRef { id: x.id.clone(), provider: x.provider.clone(), variant: String::new() })
+    }
+
     /// Reads `limit.context` from a list of models, keyed by `provider` or `providerID`.
     pub fn load_limits(&mut self, models: &Value) {
         for m in models.as_array().into_iter().flatten() {

@@ -45,6 +45,12 @@ pub(super) fn service_env(isolated: bool) -> BTreeMap<String, String> {
         env.insert("XDG_STATE_HOME".into(), data.to_string_lossy().into_owned());
     }
 
+    // `BROCODE_API_BASE` points the CLI at another API Brother host (a temporary one); set last, so
+    // the login shell's own gateway never overrides it, and only when given, so brocode's default stays.
+    if let Some(base) = std::env::var("BROCODE_API_BASE").ok().map(|v| v.trim().to_owned()).filter(|v| !v.is_empty()) {
+        env.insert("BROCODE_GATEWAY".into(), format!("{}/v1", base.trim_end_matches('/')));
+    }
+
     apply_loopback_no_proxy(&mut env);
     env
 }

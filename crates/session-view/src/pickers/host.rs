@@ -88,9 +88,9 @@ pub trait PickerHost: ComposerHost {
         let info = self.picker_running();
         let agent = pk.effective_agent(info.as_ref().map_or("", |i| i.agent.as_str())).to_owned();
         if let Some(model) = info.map(|i| i.model).filter(|m| !m.id.is_empty()) {
-            return Selection { model, agent, effort: Effort::Chosen };
+            return Selection { model: pk.runnable_model(model), agent, effort: Effort::Chosen };
         }
-        let model = pk.agent_models.get(&agent).cloned().or_else(|| self.picker_fallback_model()).unwrap_or_default();
+        let model = pk.agent_models.get(&agent).cloned().or_else(|| self.picker_fallback_model()).map(|m| pk.runnable_model(m)).unwrap_or_default();
         self.with_inherited(Selection { model, agent, effort: Effort::Inherited })
     }
 
