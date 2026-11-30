@@ -49,6 +49,12 @@ pub fn limit(a: &Assistant) -> Option<(Limit, Option<i64>)> {
     })
 }
 
+/// A step its provider refused for its credentials (401/403): the stored key is wrong or revoked,
+/// so the error offers to enter a new one.
+fn needs_key(a: &Assistant) -> bool {
+    a.failure.as_ref().is_some_and(|e| e.kind == "provider.auth" || e.status == Some(401))
+}
+
 /// OpenCode Console names when a budget resets in its refusal's body, as `resetsAt`.
 fn resets_at(e: &StepError) -> Option<i64> {
     let body = e.body.as_deref()?;
@@ -204,6 +210,32 @@ pub fn error<S: TimelineHost>(s: &S, p: &Pal, a: &Assistant) -> El {
         return row().key("limit").w_full().role("status").label(words).child(readable(p, line));
     }
     let message = unwrap_error(a.failure.as_ref().map_or(a.error.as_deref().unwrap_or(""), |f| f.message.as_str()));
+    if needs_key(a) && s.can_enter_key() {
+        // A refused key is replaced here, in the same paragraph as a limit's action.
+        let action = opencode_i18n::t!("rune.error.enterKey");
+        let provider = a.model.as_ref().map(|m| m.provider.clone()).unwrap_or_default();
+        let full = format!("{message} · {action}");
+        let at = full.len() - action.len();
+        let end = full_len(&message, action);
+        let mut spans = vec![Span::new(at, end).weight(530.0).color(p.text)];
+        if let Some(colon) = message.find(':') {
+            spans.push(Span::new(0, colon + 1).weight(530.0));
+        }
+        let line = text(full.clone()).key("message").font(UI).color(p.text).wrap().grow(1.0).shrink().min_w(0.0)
+            .spans(spans)
+            .link(Link::new(at..end, "enter-key").role("button").label(action).hover(LinkPaint::new().underline(p.text)))
+            // A plain `<button>` (`timeline-next/row.tsx:1536`): the arrow.
+            .cursor(rune::Cursor::Default)
+            .on_link(move |s: &mut S, _: &str, tx: &mut Tx| {
+                // A button: a middle click on it does nothing.
+                if tx.button() == rune::PointerButton::Middle {
+                    return;
+                }
+                tx.instant();
+                s.enter_key(&provider, tx);
+            });
+        return row().key("error").w_full().gap(8.0).role("alert").label(full).child(mark(p)).child(readable(p, line));
+    }
     row().key("error").w_full().gap(8.0).role("alert").label(message.clone()).child(mark(p)).child(titled(p, &message, true))
 }
 

@@ -334,6 +334,13 @@ pub trait TimelineHost: Sized + 'static {
         false
     }
     fn switch_model(&mut self, _tx: &mut Tx) {}
+    /// Whether a step refused for its provider's credentials can reopen that sign-in, where a new
+    /// key is entered (`turn_errors::error`).
+    fn can_enter_key(&self) -> bool {
+        false
+    }
+    /// Opens `provider`'s sign-in to replace a refused key; empty opens the provider list.
+    fn enter_key(&mut self, _provider: &str, _tx: &mut Tx) {}
     /// Returns focus to the composer after a keyboard-triggered Jump to latest (`virtualizer.tsx:1171`).
     fn focus_composer(&mut self, _tx: &mut Tx) {}
     /// A move from `previous` to `model` that changed the model's speed, not the model: the

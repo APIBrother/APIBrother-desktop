@@ -255,6 +255,14 @@ impl session_view::TimelineHost for App {
             self.open_picker(pickers::Kind::Model);
         }
     }
+    /// A provider's refused key is replaced in the Connect dialog's sign-in step, the same one the
+    /// first-run prompt opens.
+    fn can_enter_key(&self) -> bool {
+        true
+    }
+    fn enter_key(&mut self, provider: &str, tx: &mut Tx) {
+        self.open_connect(Some(provider).filter(|p| !p.is_empty()), false, tx);
+    }
     fn focus_composer(&mut self, tx: &mut Tx) {
         App::focus_composer(self, tx);
     }

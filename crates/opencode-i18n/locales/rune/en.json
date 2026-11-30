@@ -211,6 +211,7 @@
   "rune.egg.over": "Brick Breaker over: {{score}} points",
   "rune.egg.play": "Play Brick Breaker",
   "rune.error.copyDetails": "Copy details",
+  "rune.error.enterKey": "Enter a new key",
   "rune.file.binary": "Binary file · {{size}} bytes",
   "rune.file.contents": "File contents",
   "rune.file.loading": "Loading file…",
