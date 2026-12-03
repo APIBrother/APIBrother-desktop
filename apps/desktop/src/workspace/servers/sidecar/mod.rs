@@ -140,7 +140,7 @@ pub fn shutdown_on_quit(stop_service: bool) {
     }
     let Some(file) = registration_file(false, isolated) else { return };
     if let Err(err) = service::stop(&file, service::PtyMode::Clear, service::DEFAULT_TIMING) {
-        eprintln!("opencode-rune: failed to stop local background service on quit: {err}");
+        eprintln!("brocode: failed to stop local background service on quit: {err}");
     }
 }
 
