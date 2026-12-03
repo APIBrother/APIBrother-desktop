@@ -24,8 +24,9 @@ name: Brocode desktop builds
 # or `xattr -dr com.apple.quarantine Brocode.app`.
 
 on:
-  push:
-    branches: [dev]
+  # No push trigger: nothing publishes without a person dispatching it.
+  # Merge to dev as much as you like; release by dispatching this workflow on dev,
+  # or on release-candidate/* to test a sync first (that ref keeps its artifacts).
   workflow_dispatch:
     inputs:
       ref:
