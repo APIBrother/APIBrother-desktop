@@ -108,3 +108,28 @@ Dispatch `release.yml` from `dev` with `channel=engine-linux` to build the x86_6
 - The release service authorizes publishes via GitHub OIDC restricted to `anomalyco/opencode-rune`, `.github/workflows/release.yml`, `refs/heads/dev` and the `release` environment.
 - Changes to `.github/` require code-owner approval (`.github/CODEOWNERS`).
 - PR builds are never signed with release credentials. Their macOS app is ad-hoc signed.
+
+## Verifying a release candidate
+
+A candidate is judged by the engine gates, not by a test suite: `apps/desktop` has
+no `#[test]` functions, so `cargo test -p brocode-desktop` runs its targets and
+reports nothing. Record this honestly rather than calling it "all tests pass".
+
+Run, in order, from the candidate worktree:
+
+```bash
+bash scripts/arch-check.sh        # crate layers, cycles, file ceilings, App fields
+bash scripts/tables-check.sh      # stories, commands, i18n, plugin contract
+cargo build --release -p brocode-desktop --no-default-features
+```
+
+Then the runtime smoke, which is the only thing that proves the binary boots:
+
+```bash
+timeout 40 ./target/release/brocode-desktop --scene demo >"$TMP/scene.log" 2>&1
+grep -c 'opencode-rune:' "$TMP/scene.log"   # must be 0
+grep -ci panic "$TMP/scene.log"             # must be 0
+```
+
+`--scene demo` is expected to sit until the timeout kills it (exit 124); that is
+a live window, not a hang. A crash shows as a non-124 exit or a panic line.
