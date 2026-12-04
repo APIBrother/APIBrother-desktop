@@ -641,7 +641,7 @@ impl crate::App {
                     }
                     changed |= self.step_history(&key.id, HistoryEvent::Failed { sent: &cursor, now: Instant::now() }, tx);
                     if self.route == crate::Route::here(key.id.clone()) {
-                        if error.transient() { eprintln!("opencode-rune: session read failed: {error}"); continue; }
+                        if error.transient() { eprintln!("brocode: session read failed: {error}"); continue; }
                         crate::status_toast::failed_wire(self, "Couldn't load this session", &error);
                         changed = true;
                     }
