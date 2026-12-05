@@ -133,3 +133,23 @@ grep -ci panic "$TMP/scene.log"             # must be 0
 
 `--scene demo` is expected to sit until the timeout kills it (exit 124); that is
 a live window, not a hang. A crash shows as a non-124 exit or a panic line.
+
+## The model catalogue comes from the gateway
+
+The app's model list must never be typed by hand. It is generated from
+`https://ai.apibrother.com/v1/models`, which is the contract's single source of
+truth:
+
+```bash
+node scripts/sync-models.mjs                      # see what it would write
+node scripts/sync-models.mjs --write ~/.config/opencode/opencode.jsonc
+node scripts/sync-models-test.mjs                 # proves it matches the gateway
+```
+
+The script writes two provider ids, `apibrother` and the legacy `aibrother`,
+with identical models, so sessions pinned to the old id keep working. It writes
+only the two providers it owns and leaves every other key in the file alone.
+
+Thinking levels are derived, not guessed: the hero route offers `low`/`high`
+with a 1024-8192 budget, matching `router.js applyEffort`, and the `-fast` route
+offers none because the router disables thinking there.
