@@ -1,0 +1,27 @@
+{
+  "source": "https://ai.apibrother.com/v1/models",
+  "provider": "apibrother",
+  "models": {
+    "brocode": {
+      "name": "DeepSeek V4.1 Flash",
+      "limit": {
+        "context": 1048576,
+        "output": 131072
+      },
+      "capabilities": {
+        "reasoning": {
+          "supported": true,
+          "toggle": true,
+          "effort": [
+            "low",
+            "high"
+          ],
+          "budget": {
+            "min": 1024,
+            "max": 8192
+          }
+        }
+      }
+    }
+  }
+}
