@@ -109,6 +109,30 @@ Dispatch `release.yml` from `dev` with `channel=engine-linux` to build the x86_6
 - Changes to `.github/` require code-owner approval (`.github/CODEOWNERS`).
 - PR builds are never signed with release credentials. Their macOS app is ad-hoc signed.
 
+## The model catalogue is generated, not typed
+
+The customer gets one model, **DeepSeek V4.1 Flash**, published under the alias
+`brocode`. Whatever else the gateway serves is a routing device inside it, not a
+product: it must never appear in a picker, label, description or default.
+
+`scripts/models.json` is the checked-in catalogue the app ships with.
+`scripts/sync-models.mjs` renders it as the `apibrother` provider block and can
+regenerate it from the gateway:
+
+```bash
+node scripts/sync-models.mjs --update      # rewrite scripts/models.json from https://ai.apibrother.com/v1/models
+node scripts/sync-models.mjs               # print the provider block
+node scripts/sync-models.mjs --write ~/.config/opencode/opencode.jsonc
+node scripts/sync-models-test.mjs          # one model, and no drift from the gateway
+```
+
+The gateway lists the hero id and the devices behind it separately; the script
+picks the hero's row, takes its display name, and publishes it only as
+`brocode` (the gateway maps `brocode` to `deepseek-v4.1-flash`). The test fails
+when the gateway's catalogue and `scripts/models.json` disagree, so a gateway
+change opens a one-line diff instead of shipping a stale list. Use
+`--offline` only where the network is known to be absent.
+
 ## Verifying a release candidate
 
 A candidate is judged by the engine gates, not by a test suite: `apps/desktop` has
