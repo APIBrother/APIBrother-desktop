@@ -27,6 +27,7 @@ return plugin.defineWindow(function(ctx)
     local App = ctx:GetService("App")
     local Http = ctx:GetService("Http")
     local Images = ctx:GetService("Images")
+    local System = ctx:GetService("System")
     local Theme = ctx:GetService("Theme")
     local releaseNotes = Store:Value("releaseNotes", { enabled = true }) :: StoreValue<ReleaseNotes>
     local installOnQuit = Store:Value("installOnQuit", { enabled = false }) :: StoreValue<InstallOnQuit>
@@ -51,6 +52,11 @@ return plugin.defineWindow(function(ctx)
         if err then
             requestFailed(err)
         end
+    end
+
+    -- No updater runs in this build (Brocode publishes no release feed): the action is a link.
+    local function download()
+        System:OpenExternal("https://apibrother.com/download")
     end
 
     -- Update Ready (Restart / Later) or, for a download this install can't put in place by itself
@@ -116,7 +122,7 @@ return plugin.defineWindow(function(ctx)
             return
         end
         local attempt = effect.attempt
-        local work = if effect.action == "check" then check else install
+        local work = if effect.action == "check" then check elseif effect.action == "download" then download else install
         task.spawn(function()
             local ok, err = pcall(work)
             if not ok then

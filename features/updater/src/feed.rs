@@ -15,12 +15,12 @@ use std::time::Duration;
 #[cfg_attr(not(any(target_os = "macos", target_os = "linux", windows)), allow(unused_imports))]
 pub use super::protocol::DEFAULT_SERVICE_URL;
 
-/// The feed Windows builds read: the release workflow publishes each signed build's install
-/// folder there as target `windows-x64` / `windows-arm64`. Only a build that the release's
-/// publisher signed reads it (`windows::EXPECTED_PUBLISHER`); a debug build reaches a local feed
-/// through `OPENCODE_RUNE_UPDATE_FEED` instead.
-#[cfg_attr(not(windows), allow(dead_code))]
-pub const WINDOWS_SERVICE_URL: &str = DEFAULT_SERVICE_URL;
+/// The feed a release build follows, or `None` while no Brocode feed is published
+/// ([`DEFAULT_SERVICE_URL`] empty): a release build then checks nothing at all. A debug build
+/// reaches a local feed through `OPENCODE_RUNE_UPDATE_FEED` instead.
+pub fn release_feed() -> Option<&'static str> {
+    (!DEFAULT_SERVICE_URL.is_empty()).then_some(DEFAULT_SERVICE_URL)
+}
 
 /// The first check waits this long after launch, so it never competes with the first frames.
 pub const INITIAL_DELAY: Duration = Duration::from_secs(10);
@@ -44,8 +44,8 @@ pub fn target_name() -> &'static str {
     }
 }
 
-/// The one channel this app ships on: `https://anoma.ly/release/opencode/desktop-rune/dev.json`.
-/// There is no stable channel, so no build switches channels by itself.
+/// The one channel this app ships on. There is no stable channel, so no build switches channels
+/// by itself.
 pub const CHANNEL: &str = "dev";
 
 /// The feed channel every build follows.
@@ -64,7 +64,7 @@ pub fn debug_feed() -> Option<String> {
 }
 
 /// The local test feed (`OPENCODE_RUNE_UPDATE_FEED` or legacy `OPENCODE_RUNE_RELEASE_URL`),
-/// honoured only by debug builds. Release builds always use [`DEFAULT_SERVICE_URL`].
+/// honoured only by debug builds. Release builds use [`DEFAULT_SERVICE_URL`] when one is published.
 #[cfg_attr(not(any(target_os = "macos", target_os = "linux")), allow(dead_code))]
 pub fn debug_release_url() -> Option<String> {
     if cfg!(debug_assertions) {

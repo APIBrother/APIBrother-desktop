@@ -9,7 +9,9 @@
 
 local machine = {}
 
-export type Action = "check" | "install"
+-- `download` opens the download page: a build with no updater behind it (Brocode publishes no
+-- feed) replaces the action with a link to apibrother.com/download.
+export type Action = "check" | "install" | "download"
 
 export type State =
     { status: "idle", issued: number }
@@ -46,6 +48,10 @@ function machine.transition(state: State, event: Event): (State, { Effect })
         end
         if state.status == "checking" and event.action == "check" then
             return state, {}
+        end
+        -- A download leaves the state alone: it opens the browser and settles nothing.
+        if event.action == "download" then
+            return state, { { type = "run", action = event.action, attempt = 0 } }
         end
         -- An install asked for during a check takes over; the check's answer settles nothing.
         local attempt = (if state.status == "idle" then state.issued else (state :: any).attempt) + 1

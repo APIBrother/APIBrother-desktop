@@ -18,6 +18,7 @@ pub fn shared_enabled() -> bool {
 
 #[cfg(not(target_arch = "wasm32"))]
 use opencode_kernel::{Feature, KernelBuilder};
+use rune::Tx;
 use rune_luau::{Completer, Data};
 
 use crate::App;
@@ -99,14 +100,19 @@ impl Drop for DialogGuard {
 }
 
 /// Checks for updates from the app menu on non-beta channels and reports the outcome in a native
-/// OS dialog, matching official (`packages/gui-plugins/src/updater/main.ts:69-128`).
-pub fn check_with_dialog(s: &mut App) {
+/// OS dialog, matching official (`packages/gui-plugins/src/updater/main.ts:69-128`). A build with
+/// no updater behind it (Brocode publishes no feed) opens the download page instead.
+pub fn check_with_dialog(s: &mut App, tx: &mut Tx) {
     #[cfg(not(target_arch = "wasm32"))]
     {
         use std::sync::atomic::Ordering;
         use opencode_feature_updater::dialog;
 
         if opencode_feature_updater::is_suppressed() {
+            return;
+        }
+        if !shared_enabled() {
+            crate::open_in::open_external(tx, crate::shell::view::home::DOWNLOAD_URL);
             return;
         }
         if CHECK_DIALOG_ACTIVE.compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire).is_err() {

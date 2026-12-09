@@ -2,6 +2,11 @@
 
 ## Downloading the desktop app (this fork's own builds)
 
+Brocode desktop does not update itself: no update feed is published yet
+(`features/updater/src/feed.rs`, `release_feed`), so a release build checks for nothing and the
+in-app Check for Updates… opens https://apibrother.com/download. Shipping an update today means
+publishing a new build here and telling users to download it.
+
 [dl.apibrother.com](https://dl.apibrother.com) is served by `.github/workflows/brocode-build.yml`,
 which builds and publishes with nobody at the keyboard:
 
