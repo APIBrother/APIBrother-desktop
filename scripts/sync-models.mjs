@@ -41,7 +41,13 @@ function collapse(rows) {
     models: {
       [PUBLIC_ID]: {
         name: hero.display_name || hero.name,
-        limit: { context: Number(hero.context_window) || 0, output: 131072 },
+        // Both numbers come from the gateway. `output` used to be hardcoded to
+        // 131072 here, which under-sold the model by 3x; the gateway now states
+        // the lab's 384k cap, and the context window is a fallback only.
+        limit: {
+          context: Number(hero.context_window) || 0,
+          output: Number(hero.max_output_tokens) || Number(hero.context_window) || 0,
+        },
         // What the router honours for this route (applyEffort maps everything
         // onto these two and caps the budget at 8192).
         capabilities: {

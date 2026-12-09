@@ -6,7 +6,7 @@
       "name": "DeepSeek V4.1 Flash",
       "limit": {
         "context": 1048576,
-        "output": 131072
+        "output": 384000
       },
       "capabilities": {
         "reasoning": {
