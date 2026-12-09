@@ -16,6 +16,7 @@ pub fn build(lua: &Lua, vmx: &Rc<Vmx>, t: &Table) -> mlua::Result<()> {
         cx::read(Dep::Updater);
         with_app("Updater:State", |app| mlua::IntoLua::into_lua(crate::updater::state_data(app), lua))
     })?;
+    t.raw_set("DownloadUrl", crate::shell::view::home::DOWNLOAD_URL)?;
     async_method(lua, vmx, t, "CheckAsync", "Updater.CheckAsync")?;
     async_method(lua, vmx, t, "InstallAsync", "Updater.InstallAsync")?;
     lazy_signals(lua, vmx, t, "Updater", &["StateChanged"])

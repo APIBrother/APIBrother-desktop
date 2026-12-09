@@ -1,4 +1,4 @@
-# Brocode plugin API reference (contract 1.13)
+# Brocode plugin API reference (contract 1.14)
 
 > Generated from crates/opencode-plugin-spec/contract.json by `cargo run -p opencode-plugin-spec -- --write`. Do not edit. For a walkthrough, read [Writing a plugin](writing-a-plugin.md).
 
@@ -6,7 +6,7 @@ Contents: [Versioning](#versioning) · [Modules and globals](#modules-and-global
 
 ## Versioning
 
-Contract versions are `MAJOR.MINOR`. This is contract `1.13`.
+Contract versions are `MAJOR.MINOR`. This is contract `1.14`.
 
 - A plugin names the contract it targets in plugin.toml: `contract = "1.0"`.
 - Minor versions (1.1, 1.2, …) only add: new optional properties on `ui.*` nodes and specs, new semantic tokens (each with a 1.0 fallback token), new services, methods, signals, contribution kinds and enum values. A plugin that targets 1.0 runs unchanged on every 1.x host.
@@ -459,6 +459,7 @@ The app's own updates (Desktop's `Updater` IPC). The host checks, downloads and 
 | Member | Type | Description |
 |---|---|---|
 | `:State` | `() -> UpdaterState?` | Where it stands; nil when no updater runs in this build. Read in a render, it redraws as it moves. |
+| `.DownloadUrl` | `string` | Where a new version is downloaded from, when the updater does not run in this build: the page a plugin opens for its download action. |
 | `:CheckAsync` | `() -> UpdaterState` | Checks for a newer version now, joining a check already running, and resumes with the state the check settled on: `up-to-date`, `ready`, `download-required`, `error`, or the work under way. Yields. |
 | `:InstallAsync` | `() -> string?` | Restarts into the ready version, or opens a required download's page: resumes with nil once it handed off (a restart then quits the app on its own), else why it could not. Yields. |
 | `.StateChanged` | `Signal<UpdaterState?>` | Fires with each new state. |

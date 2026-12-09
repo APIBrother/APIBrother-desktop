@@ -27,7 +27,7 @@ export type Event =
     | { type: "action.settled", attempt: number }
     | { type: "disposed" }
 
-export type Effect = { type: "run", action: Action, attempt: number } | { type: "toast-failed", message: string? }
+export type Effect = { type: "run", action: Action, attempt: number }
 
 machine.initial = { status = "idle", issued = 0 } :: State
 
@@ -42,9 +42,9 @@ function machine.transition(state: State, event: Event): (State, { Effect })
         if state.status == "installing" then
             return state, {}
         end
-        -- No updater runs here: nothing can check or install.
+        -- No updater runs here: nothing can check or install, so the action is the download page.
         if not event.available then
-            return state, if state.status == "idle" then { { type = "toast-failed" } :: Effect } else {}
+            return state, if state.status == "idle" then { { type = "run", action = "download", attempt = 0 } } else {}
         end
         if state.status == "checking" and event.action == "check" then
             return state, {}
