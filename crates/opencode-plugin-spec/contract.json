@@ -1,6 +1,6 @@
 {
   "$comment": "The OpenCode plugin contract: the single source of truth for plugin types, the plugin.toml schema, the selene std, the API docs and the host's Rust decoders. Edit this file, then run `cargo run -p opencode-plugin-spec -- --write`. Type strings use Luau syntax; `integer` is a whole number (Luau `number`).",
-  "contract": "1.13",
+  "contract": "1.14",
   "versioning": {
     "format": "MAJOR.MINOR",
     "rules": [
@@ -1956,6 +1956,7 @@
     ] },
     { "name": "Updater", "halves": ["window", "app"], "doc": "The app's own updates (Desktop's `Updater` IPC). The host checks, downloads and verifies on its own schedule; a plugin draws where it stands and asks for a check or the install.", "members": [
       { "name": "State", "kind": "method", "sig": "() -> UpdaterState?", "doc": "Where it stands; nil when no updater runs in this build. Read in a render, it redraws as it moves." },
+      { "name": "DownloadUrl", "kind": "field", "type": "string", "doc": "Where a new version is downloaded from, when the updater does not run in this build: the page a plugin opens for its download action." },
       { "name": "CheckAsync", "kind": "method", "sig": "() -> UpdaterState", "yields": true, "doc": "Checks for a newer version now, joining a check already running, and resumes with the state the check settled on: `up-to-date`, `ready`, `download-required`, `error`, or the work under way." },
       { "name": "InstallAsync", "kind": "method", "sig": "() -> string?", "yields": true, "doc": "Restarts into the ready version, or opens a required download's page: resumes with nil once it handed off (a restart then quits the app on its own), else why it could not." },
       { "name": "StateChanged", "kind": "signal", "payload": "UpdaterState?", "doc": "Fires with each new state." }

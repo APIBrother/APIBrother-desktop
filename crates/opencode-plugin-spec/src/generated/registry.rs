@@ -4,9 +4,9 @@
 use crate::{Half, string_enum};
 
 /// The contract version this crate describes.
-pub const CONTRACT: &str = "1.13";
+pub const CONTRACT: &str = "1.14";
 pub const CONTRACT_MAJOR: u16 = 1;
-pub const CONTRACT_MINOR: u16 = 13;
+pub const CONTRACT_MINOR: u16 = 14;
 
 string_enum! {
     /// A contribution kind, by its contract name.
@@ -265,7 +265,7 @@ impl ServiceName {
             Self::Browser => &["OpenAsync", "Tabs", "Get", "List", "Active", "Selected", "Focused", "Available", "Engine", "NormalizeUrl", "Prepare", "Changed", "Picked"],
             Self::Composer => &["InsertPill", "Active", "Directory", "Model", "Picker", "PickerChanged"],
             Self::Office => &["OpenAsync", "Version", "SetSheet", "Sheet", "Close"],
-            Self::Updater => &["State", "CheckAsync", "InstallAsync", "StateChanged"],
+            Self::Updater => &["State", "DownloadUrl", "CheckAsync", "InstallAsync", "StateChanged"],
             Self::Diagnostics => &["Memory", "Metrics", "Plugins", "Get", "Set", "HeapSnapshotAsync"],
             Self::Power => &["KeepAwake"],
             Self::Qr => &["Encode"],

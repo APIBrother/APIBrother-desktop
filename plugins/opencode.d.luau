@@ -1,4 +1,4 @@
--- Brocode plugin contract 1.13: global types for luau-lsp.
+-- Brocode plugin contract 1.14: global types for luau-lsp.
 -- Generated from crates/opencode-plugin-spec/contract.json by `cargo run -p opencode-plugin-spec -- --write`. Do not edit.
 -- Load it with `luau-lsp analyze --definitions=@opencode=plugins/opencode.d.luau`.
 
@@ -6110,6 +6110,8 @@ export type OfficeService = {
 export type UpdaterService = {
     --- Where it stands; nil when no updater runs in this build. Read in a render, it redraws as it moves.
     State: (self: UpdaterService) -> UpdaterState?,
+    --- Where a new version is downloaded from, when the updater does not run in this build: the page a plugin opens for its download action.
+    DownloadUrl: string,
     --- Checks for a newer version now, joining a check already running, and resumes with the state the check settled on: `up-to-date`, `ready`, `download-required`, `error`, or the work under way. Yields: call it from a handler, a task or a signal callback.
     CheckAsync: (self: UpdaterService) -> UpdaterState,
     --- Restarts into the ready version, or opens a required download's page: resumes with nil once it handed off (a restart then quits the app on its own), else why it could not. Yields: call it from a handler, a task or a signal callback.
