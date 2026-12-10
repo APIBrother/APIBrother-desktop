@@ -23,8 +23,12 @@ local function main(state: UpdaterState?): Action
     elseif phase == "installing" then
         return { label = "action.installing" }
     elseif phase == "disabled" then
-        -- The host says `isolated` when it keeps updates off in a scratch-root run.
-        return { label = "action.unavailable", description = if state.error == "isolated" then "check.isolated" else "check.unavailable" }
+        -- No updater runs in this build: the update is a download from apibrother.com. The host
+        -- says `isolated` when it keeps updates off in a scratch-root run, which opens nothing.
+        if state.error == "isolated" then
+            return { label = "action.unavailable", description = "check.isolated" }
+        end
+        return { label = "action.download", description = "check.download", run = "download" }
     end
     return { label = "action.checkNow", run = "check" }
 end

@@ -1,4 +1,4 @@
-//! Keeps Brocode current from Anomaly's release feed.
+//! Keeps Brocode current from Brocode's release feed, when one is published (`feed::release_feed`).
 //!
 //! The update engine is a host service ([`service::UpdaterService`]: a state machine, download
 //! progress, and check and install actions) over a platform updater:
@@ -17,9 +17,9 @@
 //!   then atomically replacing the AppImage or elevating `dpkg`/`apt`/`zypper`/`dnf`/`yum`/`rpm`
 //!   via `pkexec` and relaunching). Snap, Flatpak and distro packages disable the updater.
 //!
-//! All follow the one channel this app ships on, `dev` (`https://anoma.ly/release/opencode/desktop-rune/dev.json`),
-//! and check ten seconds after launch and every ten minutes, also while an update is staged so a
-//! newer release replaces it. Only an install that is ours to replace updates itself (macOS: a
+//! All follow the one channel this app ships on, `dev`, and, once Brocode publishes a feed, check
+//! ten seconds after launch and every ten minutes, also while an update is staged so a newer
+//! release replaces it. Only an install that is ours to replace updates itself (macOS: a
 //! writable, non-translocated team bundle; Windows: the setup's `install.json` receipt); any
 //! other copy keeps checking and links to the download. An administrator's `DisableUpdates`
 //! (macOS defaults key; Windows `SOFTWARE\Policies\Anomaly\OpenCode`) and source builds never

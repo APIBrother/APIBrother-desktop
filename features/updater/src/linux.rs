@@ -1,7 +1,7 @@
 //! Linux: checks the release feed and offers the direct package download link, never elevating
 //! or replacing packages in-app.
 //!
-//! - **AppImage**, **`.deb`**, **`.rpm`**: checks `https://anoma.ly/release/opencode/desktop-rune/<channel>.json`
+//! - **AppImage**, **`.deb`**, **`.rpm`**: checks Brocode's release feed (`feed::release_feed`, none yet)
 //!   for `linux-<arch>-<format>` and reports `Target::External` (`download-required`), opening the
 //!   channel's HTTPS download URL for the matching format.
 //! - **Snap, Flatpak, distro/bare binaries**: returns `None` (`Disabled`).
@@ -14,7 +14,7 @@ use super::engine::{Engine, Facts};
 use super::feed;
 use super::machine::Target;
 use super::platform::Platform;
-use super::protocol::{APP_NAME, ARTIFACT_NAME, DEFAULT_SERVICE_URL};
+use super::protocol::{APP_NAME, ARTIFACT_NAME};
 
 /// What the `.deb` and `.rpm` install as (`apps/desktop/scripts/package-linux.sh`).
 const PACKAGE: &str = "brocode";
@@ -53,7 +53,7 @@ pub fn platform(exe: &Path, version: &str, build_channel: &str, updates: PathBuf
     }
     let service = match feed::debug_release_url() {
         Some(url) => url,
-        None if build_channel != "local" => DEFAULT_SERVICE_URL.to_owned(),
+        None if build_channel != "local" => feed::release_feed()?.to_owned(),
         None => return None,
     };
     if !feed::allowed_update_url(&service) {

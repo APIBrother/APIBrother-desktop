@@ -1,6 +1,7 @@
-//! macOS: team builds (`com.apibrother.brocode`) update from Anomaly's release feed. A download is
-//! verified (size, SHA-256, code signature, signing team, Gatekeeper) and unpacked into a private
-//! folder under `~/Library/Caches/com.apibrother.brocode/Updates`; Restart to update or quitting
+//! macOS: team builds (`com.apibrother.brocode`) update from Brocode's release feed, when one is
+//! published (`feed::release_feed`). A download is verified (size, SHA-256, code signature, signing
+//! team, Gatekeeper) and unpacked into a private folder under
+//! `~/Library/Caches/com.apibrother.brocode/Updates`; Restart to update or quitting
 //! with a ready update checks the staged bundle again and swaps it in atomically (the old bundle
 //! comes back when the move fails), and Restart to update hands off to a detached non-GUI helper
 //! that waits for this process to exit before reopening the swapped bundle via Launch Services
@@ -100,7 +101,10 @@ pub fn platform(exe: &Path, updates: PathBuf) -> Option<Mac> {
         eprintln!("updater: off (DisableUpdates is set for {})", bundle.id);
         return None;
     }
-    let service = feed::debug_release_url().unwrap_or_else(|| feed::DEFAULT_SERVICE_URL.to_owned());
+    let service = match feed::debug_release_url().or_else(|| feed::release_feed().map(str::to_owned)) {
+        Some(service) => service,
+        None => return None,
+    };
     if !feed::allowed_update_url(&service) {
         return None;
     }

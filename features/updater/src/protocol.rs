@@ -1,11 +1,13 @@
-//! Anomaly Release protocol v1 (`https://anoma.ly/release`) manifest parser and update decision
+//! Release protocol v1 manifest parser and update decision
 //! rules. Versions are display text and never ordered:
 //! an install updates whenever the channel's current release differs from the running build.
 
 use serde_json::Value;
 
-#[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
-pub const DEFAULT_SERVICE_URL: &str = "https://anoma.ly/release";
+/// Empty: Brocode publishes no update feed yet, so a release build checks nothing. It must never
+/// name another vendor's feed; `feed::release_feed` is the only reader.
+#[cfg_attr(not(any(target_os = "macos", windows, target_os = "linux")), allow(dead_code))]
+pub const DEFAULT_SERVICE_URL: &str = "";
 pub const APP_NAME: &str = "opencode";
 pub const ARTIFACT_NAME: &str = "desktop-rune";
 pub const TARGET_MACOS_ARM64: &str = "macos-arm64";

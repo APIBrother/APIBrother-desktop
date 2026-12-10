@@ -405,12 +405,13 @@ pub fn mcp_call(app: &mut App, call: McpCall, session: &str, directory: &str, tx
 
 /// App menu items Luau app halves add, as `(key, menu, label, order, enabled)`.
 pub fn menubar_items() -> Vec<(&'static str, String, String, i64, bool)> {
-    let updater_on = crate::updater::shared_enabled();
     let rows = |c: &plugin::Contribs| {
         c.menubar_items
             .iter()
             .map(|c| {
-                let enabled = if c.key == "updater.check" { updater_on } else { c.spec.enabled.unwrap_or(true) };
+                // `updater.check` is offered even with no updater behind it: its click opens the
+                // download page (`updater::check_with_dialog`).
+                let enabled = if c.key == "updater.check" { true } else { c.spec.enabled.unwrap_or(true) };
                 (c.key, c.spec.menu.as_str().to_owned(), c.spec.label.clone(), c.spec.order.unwrap_or(0), enabled)
             })
             .collect::<Vec<_>>()
@@ -421,7 +422,7 @@ pub fn menubar_items() -> Vec<(&'static str, String, String, i64, bool)> {
 
 pub fn run_menubar(app: &mut App, key: &str, tx: &mut Tx) -> bool {
     if key == "updater.check" && services::app::channel() != opencode_plugin_spec::Channel::Beta {
-        crate::updater::check_with_dialog(app);
+        crate::updater::check_with_dialog(app, tx);
         return true;
     }
     dormant::wake_owners(app, |c| c.menubar_items.iter().any(|c| c.key == key));

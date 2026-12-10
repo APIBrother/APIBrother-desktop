@@ -89,15 +89,15 @@ fn install_on_quit_enabled() -> bool {
         .unwrap_or(false)
 }
 
-/// Why updates are off: the isolated-run text when the updater said so (`ISOLATED`), else the
-/// package-manager text `action.ts` shows.
+/// Why updates are off: the isolated-run text when the updater said so (`ISOLATED`), else where a
+/// new version comes from, which the action next to it opens.
 fn disabled_description(error: Option<&str>) -> String {
     #[cfg(not(target_arch = "wasm32"))]
     if error == Some(opencode_feature_updater::ISOLATED) {
         return msg("check.isolated", "Updates are off in this isolated run (RUNE_DIRS_ROOT).");
     }
     let _ = error;
-    msg("check.unavailable", "This build is updated outside Brocode, for example by your package manager.")
+    msg("check.download", "Get new versions from apibrother.com/download")
 }
 
 fn updater_error(app: &App) -> Option<String> {
@@ -122,11 +122,11 @@ fn view(app: &App, p: &Pal) -> El {
         Some("download-required") => ("action.download", "Download Brocode", "check.description", "Manually check for updates and install if available", Some("install")),
         Some("installing") => ("action.installing", "Installing…", "check.description", "Manually check for updates and install if available", None),
         Some("disabled") => (
-            "action.unavailable",
-            "Updates unavailable",
-            "check.unavailable",
-            "This build is updated outside Brocode, for example by your package manager.",
-            None,
+            "action.download",
+            "Download Brocode",
+            "check.download",
+            "Get new versions from apibrother.com/download",
+            Some("download"),
         ),
         Some(_) => ("action.checkNow", "Check now", "check.description", "Manually check for updates and install if available", Some("check")),
     };
@@ -194,6 +194,10 @@ fn view(app: &App, p: &Pal) -> El {
 }
 
 fn run_action(s: &mut App, tx: &mut Tx, action: &'static str) {
+    if action == "download" {
+        crate::open_in::open_external(tx, crate::shell::view::home::DOWNLOAD_URL);
+        return;
+    }
     if action == "check" && crate::plugin_host::ensure_plugin_running(s, "updater") {
         crate::plugin_host::run_command(s, "updater.check", tx);
         return;

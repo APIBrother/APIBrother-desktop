@@ -27,6 +27,7 @@ return plugin.defineWindow(function(ctx)
     local App = ctx:GetService("App")
     local Http = ctx:GetService("Http")
     local Images = ctx:GetService("Images")
+    local System = ctx:GetService("System")
     local Theme = ctx:GetService("Theme")
     local releaseNotes = Store:Value("releaseNotes", { enabled = true }) :: StoreValue<ReleaseNotes>
     local installOnQuit = Store:Value("installOnQuit", { enabled = false }) :: StoreValue<InstallOnQuit>
@@ -51,6 +52,12 @@ return plugin.defineWindow(function(ctx)
         if err then
             requestFailed(err)
         end
+    end
+
+    -- No updater runs in this build (Brocode publishes no release feed): the action is a link to
+    -- the page the host names (`updater::check_with_dialog` opens the same one).
+    local function download()
+        System:OpenExternal(Updater.DownloadUrl)
     end
 
     -- Update Ready (Restart / Later) or, for a download this install can't put in place by itself
@@ -86,13 +93,28 @@ return plugin.defineWindow(function(ctx)
         end
         installedVersion = version
     end
+    -- No updater in this build: nothing to check, so the action is the download page. An isolated
+    -- run (`RUNE_DIRS_ROOT`) opens nothing.
+    local function unavailable(state: UpdaterState)
+        if state.error == "isolated" then
+            Toast:Show({ title = I18n:T("action.unavailable"), description = I18n:T("check.isolated") })
+        else
+            download()
+        end
+    end
+
     -- `actions.tsx` `check`: a loading toast while it runs, then what it found.
     local function check()
+        local known = Updater:State()
+        if known ~= nil and known.phase == "disabled" then
+            unavailable(known)
+            return
+        end
         local checking = Toast:Show({ title = I18n:T("action.checking"), variant = "loading", persistent = true })
         local state = Updater:CheckAsync()
         checking:Dismiss()
         if state.phase == "disabled" then
-            Toast:Show({ title = I18n:T("action.unavailable"), description = I18n:T(if state.error == "isolated" then "check.isolated" else "check.unavailable") })
+            unavailable(state)
         elseif state.phase == "installed" then
             installed(state.version or "", true)
         elseif state.phase == "up-to-date" then
@@ -111,12 +133,8 @@ return plugin.defineWindow(function(ctx)
     end
 
     local function runWindow(effect: machine.Effect)
-        if effect.type == "toast-failed" then
-            requestFailed(effect.message)
-            return
-        end
         local attempt = effect.attempt
-        local work = if effect.action == "check" then check else install
+        local work = if effect.action == "check" then check elseif effect.action == "download" then download else install
         task.spawn(function()
             local ok, err = pcall(work)
             if not ok then

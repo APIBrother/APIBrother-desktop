@@ -592,7 +592,8 @@ pub(super) fn avatar(s: &App, p: &Pal, project: Option<&model::Project>, name: &
 const SERVE_CMD: &str = "irm https://dl.apibrother.com/install.ps1 | iex";
 #[cfg(not(windows))]
 const SERVE_CMD: &str = "curl -fsSL https://dl.apibrother.com/install.sh | bash";
-const DOWNLOAD_URL: &str = "https://apibrother.com/download";
+/// Where a Brocode build is downloaded: this app doesn't update itself (no feed yet).
+pub(crate) const DOWNLOAD_URL: &str = "https://apibrother.com/download";
 
 fn no_server_home(s: &App, p: &Pal) -> El {
     let addr = match (&s.launch.story_addr, &*s.source) {

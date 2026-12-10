@@ -95,8 +95,13 @@ pub fn platform(exe: &Path, version: &str, build_channel: &str, updates: PathBuf
     let (service, trust) = match feed::debug_feed() {
         Some(url) if feed::loopback(&url) => (url, Trust::Anything),
         Some(url) => (url, Trust::Publisher),
-        None if release_signed(exe, build_channel) => (feed::WINDOWS_SERVICE_URL.to_owned(), Trust::Publisher),
-        None => return None,
+        None => {
+            let feed = feed::release_feed()?;
+            if !release_signed(exe, build_channel) {
+                return None;
+            }
+            (feed.to_owned(), Trust::Publisher)
+        }
     };
     if !feed::allowed_update_url(&service) {
         log(&format!("updater: off: refusing insecure feed URL {service}"));

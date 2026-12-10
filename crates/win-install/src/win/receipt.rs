@@ -10,8 +10,8 @@ use super::scheme::same_path;
 
 /// The receipt's file name in the install root.
 pub const RECEIPT: &str = "install.json";
-/// The release this install follows: `https://anoma.ly/release/opencode/desktop-rune/dev.json`
-/// (`features/updater/src/protocol.rs` `APP_NAME`, `ARTIFACT_NAME`; `feed.rs` `CHANNEL`).
+/// The release this install follows, as a feed would name it (`features/updater/src/protocol.rs`
+/// `APP_NAME`, `ARTIFACT_NAME`; `feed.rs` `CHANNEL`). No Brocode feed is published yet.
 const APP: &str = "opencode";
 const ARTIFACT: &str = "desktop-rune";
 const CHANNEL: &str = "dev";
