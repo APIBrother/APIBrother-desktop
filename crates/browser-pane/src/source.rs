@@ -194,17 +194,13 @@ pub(crate) fn marker(trust: &Trust, sha256: &str) -> String {
 /// With no engine source nothing starts: a release build must not run an engine an earlier build
 /// downloaded, whatever trust rule the build was compiled with.
 pub(crate) fn accepts_install(version_dir: &std::path::Path) -> bool {
-    let marker = std::fs::read_to_string(version_dir.join(crate::installer::TRUST_MARKER)).ok();
     let (source, rule) = inputs();
-    accepts_install_with(&source, &rule, marker.as_deref())
-}
-
-fn accepts_install_with(source: &str, rule: &str, marker: Option<&str>) -> bool {
+    let Some(trust) = parse_trust(&rule) else { return false };
     if source.trim().is_empty() {
         return false;
     }
-    let Some(trust) = parse_trust(rule) else { return false };
-    match (marker.map(str::trim), &trust) {
+    let marker = std::fs::read_to_string(version_dir.join(crate::installer::TRUST_MARKER)).ok();
+    match (marker.as_deref().map(str::trim), &trust) {
         (_, Trust::Local) => true,
         (None, Trust::Sha256(_)) => cfg!(target_os = "macos"),
         (None, Trust::Publisher(_)) => false,
@@ -289,25 +285,4 @@ fn fetch_small(url: &str) -> Result<Vec<u8>, Fault> {
     let mut resp = agent.get(url).call().map_err(|e| crate::download::request_fault(url, e))?;
     resp.body_mut().as_reader().take(1 << 20).read_to_end(&mut body).map_err(|e| crate::download::io_fault(url, &e))?;
     Ok(body)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::accepts_install_with;
-
-    const WINDOWS_PUBLISHER: &str = "publisher:Anomaly Innovations, Inc https://anoma.ly/";
-    const MACOS_PUBLISHER: &str = "publisher:5NZ4Q7NXJ4";
-    const LINUX_SHA256: &str = "sha256:0000000000000000000000000000000000000000000000000000000000000000";
-
-    #[test]
-    fn no_source_accepts_no_install() {
-        for (rule, marker) in [
-            (WINDOWS_PUBLISHER, WINDOWS_PUBLISHER),
-            (MACOS_PUBLISHER, MACOS_PUBLISHER),
-            (LINUX_SHA256, "sha256:0000000000000000000000000000000000000000000000000000000000000000"),
-        ] {
-            assert!(!accepts_install_with("", rule, Some(marker)), "{rule} accepted an install with no engine source");
-            assert!(accepts_install_with("https://example.invalid/index.json", rule, Some(marker)), "{rule} no longer accepts its own install");
-        }
-    }
 }

@@ -84,30 +84,21 @@ On a fully active day the schedule can build 24 OS/architecture combinations, up
 
 ## Browser engine
 
-The desktop ships no browser engine and no source to download one from: release builds are
-compiled with `crates/browser-pane/src/source.rs` `DEV_SOURCE` and `DEV_TRUST` empty, so the pane
-reports the browser isn't published, fetches nothing, and starts no engine an earlier build left
-on disk (`scripts/guardrails/engine-source.mjs` holds both empty). A build that publishes an
-engine of its own sets `OPENCODE_BROWSER_ENGINE_SOURCE` and `OPENCODE_BROWSER_ENGINE_TRUST` when
-it is compiled; nothing upstream is fetched or trusted.
+The browser pane is unavailable in release builds until Brocode publishes an engine of its own. A
+release build is compiled with `crates/browser-pane/src/source.rs` `DEV_SOURCE` and `DEV_TRUST`
+empty, so the pane says the browser isn't published, fetches nothing, and starts no engine an
+earlier build left on disk (`scripts/guardrails/engine-source.mjs` holds both empty). The release
+workflow builds, signs and publishes no engine, and `plan` reads no engine index.
+
+A build that ships an engine of its own sets `OPENCODE_BROWSER_ENGINE_SOURCE` and
+`OPENCODE_BROWSER_ENGINE_TRUST` together when it is compiled; a non-empty default is allowed only
+in a `debug_assertions` arm, and nothing upstream is fetched or trusted.
 
 ### Trust rules (`crates/browser-pane/src/source.rs`)
 
 - **Release builds (all targets):** `DEV_SOURCE` and `DEV_TRUST` are `""` — `Fault::NotPublished`, no request, no download, no pane.
 - **Windows debug builds:** `http://127.0.0.1:47981/index.json` with `local` — the engine `bun apps/browser-engine/scripts/serve.ts` serves.
 - **A build with its own engine:** `publisher:<name>` (Windows: the Authenticode subject every `.exe` and `.dll` in the archive carries; macOS: the Developer ID team), `sha256:<hex>` for unsigned Linux archives, or `local` for a loopback or `file:` source.
-
-### Versioning and installed-app updates
-
-An engine release version is `<cef>-<ENGINE_REVISION>` (`crates/browser-pane/src/installer.rs`). These apply only to a build compiled with an engine source and trust rule: a release build has neither, so it never checks, downloads, or starts an engine.
-
-- An engine change under `apps/browser-engine/` that must reach users bumps `ENGINE_REVISION` in `crates/browser-pane/src/installer.rs`. The release workflow builds an engine only when the index lacks `<cef>-<revision>` (publishing every engine target together in one request, because the release service replaces the channel manifest whole) and refuses to republish a complete version.
-- **Higher CEF build at the same revision (`installer.rs`, `prefetch.rs`, `sidecar.rs`):** installed Windows and macOS apps check the index once per run after the first tab opens, download and install the newer engine beside the running one for the next start, and retain the newest version per revision. Installed Linux apps pin a single archive SHA-256 (`source.rs`), so they ignore a different archive hash and keep running their installed engine until the desktop app updates (fresh installs of an older pinned Linux build also need the updated desktop build).
-- **Bumped `ENGINE_REVISION` (for example, 2 to 3):** apps require exact revision equality (`version.revision == ENGINE_REVISION`), so an installed revision-2 app ignores revision 3 and continues running its installed revision-2 engine; a fresh install of an older app reports `Fault::NotPublished` until the desktop app updates.
-
-### Linux preview dispatch
-
-Dispatch `release.yml` from `dev` with `channel=engine-linux` to build the x86_64 CEF sidecar and publish a private GitHub prerelease. Its `index.json`, `.tar.zst` and `SHA256SUMS` can be downloaded together with `gh release download <tag>`. A debug desktop build accepts that local index with `OPENCODE_BROWSER_ENGINE_SOURCE=file:$PWD/index.json OPENCODE_BROWSER_ENGINE_TRUST=local`.
 
 ## Security boundary
 

@@ -1,18 +1,15 @@
 #!/usr/bin/env bash
 # opencode-rune-plan.sh: decides what .github/workflows/release.yml builds and publishes, from the
-# event, the ref, the repository's tags, and the live browser-engine index alone.
+# event, the ref, and the repository's tags alone.
 #
 #   dev     the schedule (or a dispatch from dev): 0.0.0-dev-<run + 400> on the release
 #           service's dev channel, then tagged v0.0.0-dev-<run + 400> with a GitHub release of the
 #           same files. Every release contains the full desktop matrix. A scheduled run builds
-#           nothing when dev hasn't changed an app or engine file since the last successful run
-#           and the live browser-engine index already serves this commit's engines.
-#   check   a dispatch from dev: builds, signs and verifies all desktop targets and all six
-#           browser engines, published nowhere. Its last job pushes and deletes a throwaway
-#           v0.0.0-test-<run> tag to prove it can tag.
-#   engine  a dispatch from dev: builds, signs, verifies and publishes the six browser engines
-#           without building desktop; refuses if this commit's engine version is already complete
-#           in the live index (bump ENGINE_REVISION or CEF to publish a new engine).
+#           nothing when dev hasn't changed an app file since the last successful run.
+#   check   a dispatch from dev: builds, signs and verifies all desktop targets, published
+#           nowhere. Its last job pushes and deletes a throwaway v0.0.0-test-<run> tag to prove it
+#           can tag.
+#   engine  accepted for compatibility and builds nothing: this fork publishes no browser engine.
 #
 # A run releases the commit it runs on: SHA (the checked-out commit) must be GITHUB_SHA, so every
 # job checks out github.sha.
@@ -64,17 +61,6 @@ engine_revision=$(sed -n 's/^pub const ENGINE_REVISION: u32 = \([0-9][0-9]*\);$/
 engine_version="$cef_build.$engine_revision"
 engine_release_version="$cef_build-$engine_revision"
 
-# Query the live browser-engine index (fail hard on network, HTTP, or JSON errors).
-engine_state=$(bash "$release_dir/opencode-rune-check-engine.sh" --plan-state --version "$engine_release_version")
-engine_complete=$(sed -n 's/^complete=//p' <<< "$engine_state")
-live_linux_x64_sha256=$(sed -n 's/^linux_x64_sha256=//p' <<< "$engine_state")
-live_linux_arm64_sha256=$(sed -n 's/^linux_arm64_sha256=//p' <<< "$engine_state")
-[[ "$engine_complete" = true || "$engine_complete" = false ]] || die "Unexpected engine index state '$engine_complete'."
-if [ "$engine_complete" = true ]; then
-  [[ "$live_linux_x64_sha256" =~ ^[0-9a-f]{64}$ ]] || die "Invalid linux-x64 sha256 '$live_linux_x64_sha256' from engine index."
-  [[ "$live_linux_arm64_sha256" =~ ^[0-9a-f]{64}$ ]] || die "Invalid linux-arm64 sha256 '$live_linux_arm64_sha256' from engine index."
-fi
-
 # Only full-matrix runs from this workflow generation can serve as the comparison base.
 reason=""
 if [ "$EVENT" = schedule ] && [ "$CHANNEL" = dev ]; then
@@ -95,36 +81,11 @@ if [ "$EVENT" = schedule ] && [ "$CHANNEL" = dev ]; then
   [ -z "$reason" ] || build_desktop=false
 fi
 
+# This fork ships no browser engine: no channel builds or publishes one, and desktop builds need
+# no index, hash or network beyond the release service.
 build_engine=false
 linux_x64_sha256=""
 linux_arm64_sha256=""
-case "$CHANNEL" in
-  check)
-    build_engine=true
-    ;;
-  engine)
-    if [ "$engine_complete" = true ]; then
-      die "Browser engine $engine_release_version is already complete in https://anoma.ly/release/opencode-rune/browser-engine/stable.json; bump ENGINE_REVISION (or CEF in apps/browser-engine/Cargo.lock) to publish a new engine."
-    fi
-    build_engine=true
-    ;;
-  dev)
-    if [ "$engine_complete" = false ]; then
-      build_engine=true
-      # A new Linux engine changes its archive hash, so desktop must rebuild to pin it.
-      build_desktop=true
-      reason=""
-    else
-      linux_x64_sha256=$live_linux_x64_sha256
-      linux_arm64_sha256=$live_linux_arm64_sha256
-    fi
-    ;;
-esac
-
-if [ "$build_engine" = false ] && [ "$build_desktop" = true ]; then
-  [[ "$linux_x64_sha256" =~ ^[0-9a-f]{64}$ ]] || die "Missing valid linux-x64 sha256 for desktop build."
-  [[ "$linux_arm64_sha256" =~ ^[0-9a-f]{64}$ ]] || die "Missing valid linux-arm64 sha256 for desktop build."
-fi
 
 {
   echo "channel=$CHANNEL"
@@ -140,10 +101,10 @@ fi
   echo "linux-x64-sha256=$linux_x64_sha256"
   echo "linux-arm64-sha256=$linux_arm64_sha256"
 } >> "$GITHUB_OUTPUT"
-if [ "$build_desktop" = false ] && [ "$build_engine" = false ]; then
-  echo "Nothing to build: $reason (browser engine $engine_release_version is already complete)." >> "$GITHUB_STEP_SUMMARY"
-elif [ "$CHANNEL" = engine ]; then
-  echo "Planned browser engine ($CHANNEL): $engine_release_version ($engine_version) at $SHA." >> "$GITHUB_STEP_SUMMARY"
+if [ "$CHANNEL" = engine ]; then
+  echo "Browser engine releases are disabled in this fork: nothing to build for $engine_release_version." >> "$GITHUB_STEP_SUMMARY"
+elif [ "$build_desktop" = false ]; then
+  echo "Nothing to build: $reason" >> "$GITHUB_STEP_SUMMARY"
 else
-  echo "Planned Brocode ($CHANNEL): $release_channel $release_version${tag:+ ($tag)}, engine $engine_release_version (build-engine=$build_engine), every platform at $SHA." >> "$GITHUB_STEP_SUMMARY"
+  echo "Planned Brocode ($CHANNEL): $release_channel $release_version${tag:+ ($tag)}, every platform at $SHA." >> "$GITHUB_STEP_SUMMARY"
 fi

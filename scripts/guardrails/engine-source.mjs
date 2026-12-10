@@ -1,11 +1,11 @@
 // Checks that no release build can fetch, install or run another vendor's browser engine.
 // `crates/browser-pane/src/source.rs` gives every build its engine source and trust rule
-// (`SOURCE`, `TRUST`), defaulting to the per-platform `DEV_SOURCE` / `DEV_TRUST` below. Both stay
-// empty until Brocode publishes an engine of its own: a release build then offers no browser pane
-// instead of installing a CEF sidecar signed by upstream, and starts no engine such a build left
-// on disk. The one non-empty source allowed is a development build's loopback stand-in, with the
-// one trust rule that source needs. No upstream host or signing identity belongs in the crate.
-// Runs on Bun or Node >= 18. Usage: node scripts/guardrails/engine-source.mjs
+// (`SOURCE`, `TRUST`), defaulting to the per-platform `DEV_SOURCE` / `DEV_TRUST` below. A release
+// build must get "" for both, so it offers no browser pane instead of installing a CEF sidecar
+// signed by upstream, and starts no engine such a build left on disk: a non-empty DEV_SOURCE or
+// DEV_TRUST is allowed only under a `debug_assertions` arm, and SOURCE/TRUST must fall back to "".
+// No upstream host or signing identity belongs in the crate, and no workflow may pass the
+// build-time overrides. Runs on Bun or Node >= 18. Usage: node scripts/guardrails/engine-source.mjs
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -13,13 +13,13 @@ import { gitLsFiles } from "./rust-scan.mjs";
 
 const root = join(fileURLToPath(new URL("../..", import.meta.url)));
 
-// A development build's Windows stand-in (`apps/browser-engine/scripts/serve.ts`) and its rule.
-const SOURCES = new Set(["", "http://127.0.0.1:47981/index.json"]);
-const TRUSTS = new Set(["", "local"]);
 // An upstream release host or the identity its archives are signed with.
 const UPSTREAM = /anoma\.ly|Anomaly Innovations|5NZ4Q7NXJ4/;
-const SOURCE = /^\s*(?:pub(?:\([^)]*\))?\s+)?const DEV_SOURCE: &str = "([^"]*)";/;
-const TRUST = /^\s*(?:pub(?:\([^)]*\))?\s+)?const DEV_TRUST: &str = "([^"]*)";/;
+// A per-platform default, and the build-time const it feeds.
+const DEV = /^\s*(?:pub(?:\([^)]*\))?\s+)?const (DEV_SOURCE|DEV_TRUST): &str = "([^"]*)";/;
+const FALLBACK = /^\s*(?:pub(?:\([^)]*\))?\s+)?const (SOURCE|TRUST)\b/;
+// `option_env!(..).unwrap_or("<value>")`: a release build compiled with the variable unset gets <value>.
+const UNWRAP_OR = /option_env!\([^)]*\)\s*\.unwrap_or(?:_else)?\([^"]*"([^"]*)"/;
 // The build-time overrides are `option_env!`, so a release build compiled with one set fetches an
 // engine again. No workflow may pass either.
 const WORKFLOWS = [".github/workflows/release.yml", ".github/workflows/opencode-rune-linux-build.yml"];
@@ -33,26 +33,40 @@ for (const f of files) {
   const full = join(root, f);
   if (!existsSync(full)) continue;
   const lines = readFileSync(full, "utf8").split(/\r?\n/);
-  // A test module runs only under `cargo test`: a string there cannot configure a build, and one
-  // test names the upstream signer to prove it is refused.
-  let tests = false;
+  let cfg = "";
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
-    if (/^\s*#\[cfg\(test\)\]/.test(line)) tests = true;
-    if (tests) continue;
     const where = `${f}:${i + 1}`;
-    const source = SOURCE.exec(line);
-    const trust = TRUST.exec(line);
-    if (source || trust) {
+    if (/^\s*#\[cfg\(/.test(line)) cfg = line.trim();
+    const dev = DEV.exec(line);
+    if (dev) {
       arms++;
-      const [allowed, what] = source ? [SOURCES, "DEV_SOURCE"] : [TRUSTS, "DEV_TRUST"];
-      if (!allowed.has((source ?? trust)[1])) {
-        console.error(`  ERROR  ${where}  ${what} must be empty until Brocode publishes its own engine, found "${(source ?? trust)[1]}": ${line.trim()}`);
+      const [, name, value] = dev;
+      const debugArm = /debug_assertions/.test(cfg) && !/not\s*\(\s*debug_assertions\s*\)/.test(cfg);
+      if (value !== "" && !debugArm) {
+        console.error(`  ERROR  ${where}  ${name} is "${value}" under ${cfg || "<no #[cfg]>"}: a non-empty engine source or trust rule needs a debug_assertions arm, found ${line.trim()}`);
         found++;
       }
-    } else if (/^\s*(?:pub(?:\([^)]*\))?\s+)?const (DEV_SOURCE|DEV_TRUST)\b/.test(line)) {
-      console.error(`  ERROR  ${where}  cannot read this engine source as a string literal: ${line.trim()}`);
-      found++;
+      cfg = "";
+    } else if (FALLBACK.test(line)) {
+      // The const may span lines; join the statement so its fallback is visible.
+      let stmt = line;
+      for (let k = i + 1; !stmt.includes(";") && k < lines.length && k < i + 6; k++) stmt += ` ${lines[k]}`;
+      const unwrap = UNWRAP_OR.exec(stmt);
+      const arm = /None\s*=>\s*"([^"]*)"/.exec(stmt);
+      const fallback = /None\s*=>\s*(DEV_SOURCE|DEV_TRUST)\b/.exec(stmt);
+      const literal = /^\s*(?:pub(?:\([^)]*\))?\s+)?const (?:SOURCE|TRUST)\b[^=]*=\s*"([^"]*)";/.exec(line);
+      const value = unwrap?.[1] ?? arm?.[1] ?? literal?.[1];
+      if (value !== undefined && value !== "") {
+        console.error(`  ERROR  ${where}  SOURCE/TRUST falls back to "${value}" when built without OPENCODE_BROWSER_ENGINE_*; a release build must fall back to "": ${line.trim()}`);
+        found++;
+      } else if (value === undefined && !fallback) {
+        console.error(`  ERROR  ${where}  cannot read the SOURCE/TRUST fallback: ${line.trim()}`);
+        found++;
+      }
+      cfg = "";
+    } else if (!/^\s*(?:#\[|\/\/)/.test(line)) {
+      cfg = "";
     }
     if (UPSTREAM.test(line)) {
       console.error(`  ERROR  ${where}  no upstream host or signing identity belongs in the browser pane: ${line.trim().replace(/\s+/g, " ")}`);

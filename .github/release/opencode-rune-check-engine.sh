@@ -26,10 +26,6 @@
 readonly DEFAULT_INDEX_URL="https://anoma.ly/release/opencode-rune/browser-engine/stable.json"
 readonly ENGINE_TARGETS=(windows-x64 windows-arm64 macos-arm64 macos-x64 linux-x64 linux-arm64)
 
-for cmd in curl jq sed awk; do
-  command -v "$cmd" > /dev/null || die "opencode-rune-check-engine.sh needs $cmd."
-done
-
 mode=""
 version=""
 linux_x64_sha256=""
@@ -89,6 +85,15 @@ done
 if [ "$mode" = --assert-published ]; then
   [ "$linux_x64_sha256_set" = true ] || die "--assert-published requires --linux-x64-sha256 <64-hex>."
   [ "$linux_arm64_sha256_set" = true ] || die "--assert-published requires --linux-arm64-sha256 <64-hex>."
+fi
+
+command -v sed > /dev/null || die "opencode-rune-check-engine.sh needs sed."
+command -v awk > /dev/null || die "opencode-rune-check-engine.sh needs awk."
+# With --source-rs, --assert-published reads no index at all: neither curl nor jq is needed.
+if [ "$mode" != --assert-published ] || [ -z "$source_rs" ]; then
+  for cmd in curl jq; do
+    command -v "$cmd" > /dev/null || die "opencode-rune-check-engine.sh needs $cmd."
+  done
 fi
 
 work=$(mktemp -d)
@@ -208,7 +213,8 @@ check_source_rs() {
         if (name == "DEV_SOURCE") sources++
         else trusts++
         stand_in = (name == "DEV_SOURCE") ? debug_loopback : "local"
-        if (val != "" && !(cfg ~ /debug_assertions/ && val == stand_in)) {
+        debug_arm = (cfg ~ /debug_assertions/ && cfg !~ /not[[:space:]]*\([[:space:]]*debug_assertions/)
+        if (val != "" && !(debug_arm && val == stand_in)) {
           err = err name " under " (cfg == "" ? "<unconditional>" : cfg) " is \"" val "\"; every release build ships \"\"\n"
         }
         cfg = ""
@@ -232,8 +238,6 @@ check_source_rs() {
     }
     ' "$file" || die "$file configures a browser engine source or trust rule; release builds must leave both empty."
 }
-
-
 
 case "$mode" in
   --plan-state)

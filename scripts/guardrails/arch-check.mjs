@@ -472,15 +472,12 @@ for (const f of trackedRs) {
   if (!existsSync(join(root, f))) continue;
   const raw = readText(f);
 
-  // Rule 7: Zero automated tests (attributes outside comments/strings AND test filenames).
-// `crates/browser-pane/src/source.rs` is the single exception: its test pins that a release build
-// with no engine source accepts no installed engine, and runs no product code (MT-44).
-const TEST_ALLOWED = new Set(["crates/browser-pane/src/source.rs"]);
+  // Rule 7: Zero automated tests (attributes outside comments/strings AND test filenames)
   if (TEST_PATH_RE.test(f)) {
     errors.push(`${f}: test file path forbidden by AGENTS.md (no automated tests)`);
   }
   const clean = stripRust(raw, { blankStrings: true });
-  if (!TEST_ALLOWED.has(f) && TEST_ATTR_RE.test(clean)) {
+  if (TEST_ATTR_RE.test(clean)) {
     errors.push(`${f}: contains #[test] or #[cfg(...test...)] (forbidden by AGENTS.md)`);
   }
 
