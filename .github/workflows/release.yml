@@ -267,10 +267,7 @@ jobs:
           [[ "$PINNED_SHA256" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::Invalid Linux ${{ matrix.arch }} browser engine sha256 '$PINNED_SHA256'." >&2; exit 1; }
           echo "linux-${{ matrix.arch }}-engine-sha256=$PINNED_SHA256" >> "$GITHUB_OUTPUT"
       - name: Build and package desktop
-        env:
-          LINUX_ENGINE_SHA256: ${{ steps.engine-trust.outputs[format('linux-{0}-engine-sha256', matrix.arch)] }}
         run: |
-          export OPENCODE_BROWSER_ENGINE_TRUST="sha256:$LINUX_ENGINE_SHA256"
           apps/desktop/scripts/set-crate-version.sh "$PWD" "$OPENCODE_RUNE_VERSION"
           cargo build --locked -p opencode-desktop --profile release-quick
           bash apps/desktop/scripts/package-linux.sh target/release-quick/opencode-desktop "$RUNNER_TEMP/linux"
@@ -1194,9 +1191,9 @@ jobs:
             echo '### Browser Engine Manifest'; echo '```json'; cat "$RUNNER_TEMP/engine-manifest.json"; echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
-  # ---- Gate: verify live browser-engine index before publishing desktop ------
-  # No environment, secrets, or id-token; checks /.github/release/ gate script against hardcoded
-  # stable.json and asserts source.rs names the same URL.
+  # ---- Gate: no engine source before publishing desktop ----------------------
+  # No environment, secrets, or id-token; checks source.rs configures no browser engine source
+  # or trust rule, so the published app cannot fetch or run another vendor's engine.
 
   verify-engine-published:
     needs: [plan, build-engine-linux, publish-engine, build-linux]
@@ -1217,7 +1214,7 @@ jobs:
             /crates/browser-pane/src/source.rs
           sparse-checkout-cone-mode: false
           persist-credentials: false
-      - name: Verify live browser engine index and Linux pins
+      - name: Verify browser engine source is empty
         env:
           ENGINE_RELEASE_VERSION: ${{ needs.plan.outputs.engine-release-version }}
           EXPECTED_LINUX_X64_SHA256: ${{ needs.plan.outputs.build-engine == 'true' && needs.build-engine-linux.outputs.sha256-x64 || needs.plan.outputs.linux-x64-sha256 }}

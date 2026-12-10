@@ -12,18 +12,18 @@
 #       (refuses overwriting a complete engine version with new archive hashes).
 #   --assert-published --version <cef-rev> --linux-x64-sha256 <64-hex>
 #       --linux-arm64-sha256 <64-hex> [--source-rs <path>]
-#       Verifies the live index serves <cef-rev> exactly, all six targets are
-#       present and reachable (HEAD HTTP 200 + matching Content-Length), the
-#       linux-x64 and linux-arm64 sha256 values match the pins, and --source-rs
-#       points at the same hardcoded index URL for all six targets.
+#       With --source-rs: asserts source.rs configures no browser engine source
+#       or trust rule (release builds install and run no engine) and touches no
+#       network. Without it: verifies the live index serves <cef-rev> exactly,
+#       all six targets are present and reachable (HEAD HTTP 200 + matching
+#       Content-Length), and the linux-x64 and linux-arm64 sha256 values match
+#       the pins.
 #
 # Testing only: --index-url http://127.0.0.1:<port>/... overrides the hardcoded
 # URL strictly for loopback fixtures; release.yml never passes --index-url.
 . "$(dirname "$0")/lib.sh"
 
 readonly DEFAULT_INDEX_URL="https://anoma.ly/release/opencode-rune/browser-engine/stable.json"
-readonly EXPECTED_WIN_TRUST="publisher:Anomaly Innovations, Inc https://anoma.ly/"
-readonly EXPECTED_MAC_TRUST="publisher:5NZ4Q7NXJ4"
 readonly ENGINE_TARGETS=(windows-x64 windows-arm64 macos-arm64 macos-x64 linux-x64 linux-arm64)
 
 for cmd in curl jq sed awk; do
@@ -139,33 +139,28 @@ resolve_url() {
   esac
 }
 
+# No release build has an engine source: every DEV_SOURCE and DEV_TRUST is "", and the only
+# non-empty values are a Windows debug build's loopback stand-in and its `local` rule. An
+# upstream index or signing identity in this file means a release build would fetch and run
+# another vendor's engine, so it fails here (scripts/guardrails/engine-source.mjs checks the
+# same shape on every PR).
 check_source_rs() {
   local file=$1
   [ -f "$file" ] || die "Missing source.rs at $file."
   awk \
-    -v expected="$DEFAULT_INDEX_URL" \
-    -v win_trust="$EXPECTED_WIN_TRUST" \
-    -v mac_trust="$EXPECTED_MAC_TRUST" \
     -v debug_loopback="http://127.0.0.1:47981/index.json" \
     '
     BEGIN {
       cfg = ""
-      release_source = ""
       in_target = 0
-      has_win = 0
-      has_mac_arm64 = 0
-      has_mac_x64 = 0
-      has_linux_x64 = 0
-      has_linux_arm64 = 0
-      has_win_trust = 0
-      has_mac_arm64_trust = 0
-      has_mac_x64_trust = 0
       has_t_win_x64 = 0
       has_t_win_arm64 = 0
       has_t_mac_arm64 = 0
       has_t_mac_x64 = 0
       has_t_linux_x64 = 0
       has_t_linux_arm64 = 0
+      sources = 0
+      trusts = 0
       err = ""
     }
     {
@@ -192,83 +187,29 @@ check_source_rs() {
         cfg = line
         next
       }
-      if (line ~ /^(pub[[:space:]]+)?const[[:space:]]+[A-Z0-9_]*SOURCE[[:space:]]*:[[:space:]]*&str[[:space:]]*=[[:space:]]*/) {
+      if (line ~ /^(pub(\([^)]*\))?[[:space:]]+)?const[[:space:]]+RELEASE_SOURCE[[:space:]]*:/) {
+        err = err "RELEASE_SOURCE names an engine index; release builds ship no engine source\n"
+        cfg = ""
+        next
+      }
+      if (line ~ /^(pub(\([^)]*\))?[[:space:]]+)?const[[:space:]]+DEV_(SOURCE|TRUST)[[:space:]]*:[[:space:]]*&str[[:space:]]*=/) {
         name = line
-        sub(/^(pub[[:space:]]+)?const[[:space:]]+/, "", name)
+        sub(/^.*const[[:space:]]+/, "", name)
         sub(/[[:space:]]*:.*/, "", name)
         rhs = line
         sub(/^[^=]*=[[:space:]]*/, "", rhs)
         sub(/[[:space:]]*;[[:space:]]*$/, "", rhs)
-        if (name == "SOURCE" && rhs == "match option_env!(\"OPENCODE_BROWSER_ENGINE_SOURCE\") {") {
+        if (rhs !~ /^".*"$/) {
+          err = err name " under " (cfg == "" ? "<unconditional>" : cfg) " is not a string literal: " rhs "\n"
           cfg = ""
           next
         }
-        if (rhs ~ /^".*"$/) {
-          val = substr(rhs, 2, length(rhs) - 2)
-        } else if (rhs == "RELEASE_SOURCE" && release_source != "") {
-          val = release_source
-        } else {
-          err = err "unsupported SOURCE expression for " name ": " rhs "\n"
-          cfg = ""
-          next
-        }
-        if (name == "RELEASE_SOURCE") {
-          if (val != expected) {
-            err = err "RELEASE_SOURCE is \"" val "\", expected \"" expected "\"\n"
-          } else {
-            release_source = val
-          }
-          cfg = ""
-          next
-        }
-        if (val != "" && val != expected) {
-          if (!(cfg == "#[cfg(all(windows, debug_assertions))]" && val == debug_loopback)) {
-            err = err name " under " (cfg == "" ? "<unconditional>" : cfg) " is \"" val "\", expected \"" expected "\"\n"
-          }
-        }
-        if (name == "DEV_SOURCE") {
-          if (cfg == "#[cfg(all(windows, not(debug_assertions)))]") {
-            if (val == expected) has_win = 1
-            else err = err "windows release DEV_SOURCE is \"" val "\", expected \"" expected "\"\n"
-          } else if (cfg == "#[cfg(target_os = \"macos\")]" || cfg == "#[cfg(all(target_os = \"macos\", any(target_arch = \"aarch64\", target_arch = \"x86_64\")))]") {
-            if (val == expected) { has_mac_arm64 = 1; has_mac_x64 = 1 }
-            else err = err "macos DEV_SOURCE is \"" val "\", expected \"" expected "\"\n"
-          } else if (cfg == "#[cfg(all(target_os = \"macos\", target_arch = \"aarch64\"))]") {
-            if (val == expected) has_mac_arm64 = 1
-            else err = err "macos arm64 DEV_SOURCE is \"" val "\", expected \"" expected "\"\n"
-          } else if (cfg == "#[cfg(all(target_os = \"macos\", target_arch = \"x86_64\"))]") {
-            if (val == expected) has_mac_x64 = 1
-            else err = err "macos x64 DEV_SOURCE is \"" val "\", expected \"" expected "\"\n"
-          } else if (cfg == "#[cfg(target_os = \"linux\")]" || cfg == "#[cfg(all(target_os = \"linux\", any(target_arch = \"x86_64\", target_arch = \"aarch64\")))]") {
-            if (val == expected) { has_linux_x64 = 1; has_linux_arm64 = 1 }
-            else err = err "linux DEV_SOURCE is \"" val "\", expected \"" expected "\"\n"
-          } else if (cfg == "#[cfg(all(target_os = \"linux\", target_arch = \"x86_64\"))]") {
-            if (val == expected) has_linux_x64 = 1
-            else err = err "linux x86_64 DEV_SOURCE is \"" val "\", expected \"" expected "\"\n"
-          } else if (cfg == "#[cfg(all(target_os = \"linux\", target_arch = \"aarch64\"))]") {
-            if (val == expected) has_linux_arm64 = 1
-            else err = err "linux aarch64 DEV_SOURCE is \"" val "\", expected \"" expected "\"\n"
-          }
-        }
-        cfg = ""
-        next
-      }
-      if (line ~ /^(pub[[:space:]]+)?const[[:space:]]+DEV_TRUST[[:space:]]*:[[:space:]]*&str[[:space:]]*=[[:space:]]*".*";$/) {
-        rhs = line
-        sub(/^[^=]*=[[:space:]]*"/, "", rhs)
-        sub(/";$/, "", rhs)
-        if (cfg == "#[cfg(all(windows, not(debug_assertions)))]") {
-          if (rhs == win_trust) has_win_trust = 1
-          else err = err "windows release DEV_TRUST is \"" rhs "\", expected \"" win_trust "\"\n"
-        } else if (cfg == "#[cfg(target_os = \"macos\")]" || cfg == "#[cfg(all(target_os = \"macos\", any(target_arch = \"aarch64\", target_arch = \"x86_64\")))]") {
-          if (rhs == mac_trust) { has_mac_arm64_trust = 1; has_mac_x64_trust = 1 }
-          else err = err "macos DEV_TRUST is \"" rhs "\", expected \"" mac_trust "\"\n"
-        } else if (cfg == "#[cfg(all(target_os = \"macos\", target_arch = \"aarch64\"))]") {
-          if (rhs == mac_trust) has_mac_arm64_trust = 1
-          else err = err "macos arm64 DEV_TRUST is \"" rhs "\", expected \"" mac_trust "\"\n"
-        } else if (cfg == "#[cfg(all(target_os = \"macos\", target_arch = \"x86_64\"))]") {
-          if (rhs == mac_trust) has_mac_x64_trust = 1
-          else err = err "macos x64 DEV_TRUST is \"" rhs "\", expected \"" mac_trust "\"\n"
+        val = substr(rhs, 2, length(rhs) - 2)
+        if (name == "DEV_SOURCE") sources++
+        else trusts++
+        stand_in = (name == "DEV_SOURCE") ? debug_loopback : "local"
+        if (val != "" && !(cfg ~ /debug_assertions/ && val == stand_in)) {
+          err = err name " under " (cfg == "" ? "<unconditional>" : cfg) " is \"" val "\"; every release build ships \"\"\n"
         }
         cfg = ""
         next
@@ -276,14 +217,8 @@ check_source_rs() {
       if (line !~ /^#\[/) cfg = ""
     }
     END {
-      if (!has_win) err = err "missing windows release DEV_SOURCE == " expected "\n"
-      if (!has_mac_arm64) err = err "missing macos arm64 DEV_SOURCE == " expected "\n"
-      if (!has_mac_x64) err = err "missing macos x64 DEV_SOURCE == " expected "\n"
-      if (!has_linux_x64) err = err "missing linux x86_64 DEV_SOURCE == " expected "\n"
-      if (!has_linux_arm64) err = err "missing linux aarch64 DEV_SOURCE == " expected "\n"
-      if (!has_win_trust) err = err "missing windows release DEV_TRUST == " win_trust "\n"
-      if (!has_mac_arm64_trust) err = err "missing macos arm64 DEV_TRUST == " mac_trust "\n"
-      if (!has_mac_x64_trust) err = err "missing macos x64 DEV_TRUST == " mac_trust "\n"
+      if (sources == 0) err = err "no DEV_SOURCE constants\n"
+      if (trusts == 0) err = err "no DEV_TRUST constants\n"
       if (!has_t_win_x64) err = err "TARGET missing windows-x64\n"
       if (!has_t_win_arm64) err = err "TARGET missing windows-arm64\n"
       if (!has_t_mac_arm64) err = err "TARGET missing macos-arm64\n"
@@ -295,13 +230,14 @@ check_source_rs() {
         exit 1
       }
     }
-    ' "$file" || die "$file does not configure the required release engine defaults for all six targets (Windows x64/arm64, macOS arm64/x64, Linux x64/arm64)."
+    ' "$file" || die "$file configures a browser engine source or trust rule; release builds must leave both empty."
 }
 
-index_file=$(fetch_index)
+
 
 case "$mode" in
   --plan-state)
+    index_file=$(fetch_index)
     if index_complete "$index_file"; then
       linux_x64_hash=$(jq -r '.release.targets["linux-x64"].sha256' "$index_file")
       linux_arm64_hash=$(jq -r '.release.targets["linux-arm64"].sha256' "$index_file")
@@ -318,6 +254,7 @@ case "$mode" in
     ;;
 
   --assert-not-complete)
+    index_file=$(fetch_index)
     if index_complete "$index_file"; then
       die "Browser engine $version is already complete in $index_url; bump ENGINE_REVISION (or CEF in apps/browser-engine/Cargo.lock) to publish a new engine."
     fi
@@ -327,7 +264,10 @@ case "$mode" in
   --assert-published)
     if [ -n "$source_rs" ]; then
       check_source_rs "$source_rs"
+      echo "ok - release builds configure no browser engine source or trust rule; $index_url is not used"
+      exit 0
     fi
+    index_file=$(fetch_index)
     live_version=$(jq -r '.release.version' "$index_file")
     [ "$live_version" = "$version" ] ||
       die "Browser engine index $index_url serves '$live_version', expected '$version'."

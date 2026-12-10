@@ -18,8 +18,12 @@ const SOURCES = new Set(["", "http://127.0.0.1:47981/index.json"]);
 const TRUSTS = new Set(["", "local"]);
 // An upstream release host or the identity its archives are signed with.
 const UPSTREAM = /anoma\.ly|Anomaly Innovations|5NZ4Q7NXJ4/;
-const SOURCE = /^\s*const DEV_SOURCE: &str = "([^"]*)";/;
-const TRUST = /^\s*const DEV_TRUST: &str = "([^"]*)";/;
+const SOURCE = /^\s*(?:pub(?:\([^)]*\))?\s+)?const DEV_SOURCE: &str = "([^"]*)";/;
+const TRUST = /^\s*(?:pub(?:\([^)]*\))?\s+)?const DEV_TRUST: &str = "([^"]*)";/;
+// The build-time overrides are `option_env!`, so a release build compiled with one set fetches an
+// engine again. No workflow may pass either.
+const WORKFLOWS = [".github/workflows/release.yml", ".github/workflows/opencode-rune-linux-build.yml"];
+const WORKFLOW_ENV = /\bOPENCODE_BROWSER_ENGINE_(SOURCE|TRUST)\b/;
 
 const files = gitLsFiles(root, "crates/browser-pane/*.rs");
 let arms = 0;
@@ -29,8 +33,13 @@ for (const f of files) {
   const full = join(root, f);
   if (!existsSync(full)) continue;
   const lines = readFileSync(full, "utf8").split(/\r?\n/);
+  // A test module runs only under `cargo test`: a string there cannot configure a build, and one
+  // test names the upstream signer to prove it is refused.
+  let tests = false;
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
+    if (/^\s*#\[cfg\(test\)\]/.test(line)) tests = true;
+    if (tests) continue;
     const where = `${f}:${i + 1}`;
     const source = SOURCE.exec(line);
     const trust = TRUST.exec(line);
@@ -41,7 +50,7 @@ for (const f of files) {
         console.error(`  ERROR  ${where}  ${what} must be empty until Brocode publishes its own engine, found "${(source ?? trust)[1]}": ${line.trim()}`);
         found++;
       }
-    } else if (/^\s*const (DEV_SOURCE|DEV_TRUST)\b/.test(line)) {
+    } else if (/^\s*(?:pub(?:\([^)]*\))?\s+)?const (DEV_SOURCE|DEV_TRUST)\b/.test(line)) {
       console.error(`  ERROR  ${where}  cannot read this engine source as a string literal: ${line.trim()}`);
       found++;
     }
@@ -49,6 +58,21 @@ for (const f of files) {
       console.error(`  ERROR  ${where}  no upstream host or signing identity belongs in the browser pane: ${line.trim().replace(/\s+/g, " ")}`);
       found++;
     }
+  }
+}
+
+for (const f of WORKFLOWS) {
+  const full = join(root, f);
+  if (!existsSync(full)) {
+    console.error(`  ERROR  ${f} is missing: has the release workflow moved?`);
+    found++;
+    continue;
+  }
+  const lines = readFileSync(full, "utf8").split(/\r?\n/);
+  for (let i = 0; i < lines.length; i++) {
+    if (/^\s*#/.test(lines[i]) || !WORKFLOW_ENV.test(lines[i])) continue;
+    console.error(`  ERROR  ${f}:${i + 1}  no build may set an engine source or trust rule: ${lines[i].trim()}`);
+    found++;
   }
 }
 

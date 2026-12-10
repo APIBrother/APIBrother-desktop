@@ -99,7 +99,7 @@ it is compiled; nothing upstream is fetched or trusted.
 
 ### Versioning and installed-app updates
 
-An engine release version is `<cef>-<ENGINE_REVISION>` (`crates/browser-pane/src/installer.rs`).
+An engine release version is `<cef>-<ENGINE_REVISION>` (`crates/browser-pane/src/installer.rs`). These apply only to a build compiled with an engine source and trust rule: a release build has neither, so it never checks, downloads, or starts an engine.
 
 - An engine change under `apps/browser-engine/` that must reach users bumps `ENGINE_REVISION` in `crates/browser-pane/src/installer.rs`. The release workflow builds an engine only when the index lacks `<cef>-<revision>` (publishing every engine target together in one request, because the release service replaces the channel manifest whole) and refuses to republish a complete version.
 - **Higher CEF build at the same revision (`installer.rs`, `prefetch.rs`, `sidecar.rs`):** installed Windows and macOS apps check the index once per run after the first tab opens, download and install the newer engine beside the running one for the next start, and retain the newest version per revision. Installed Linux apps pin a single archive SHA-256 (`source.rs`), so they ignore a different archive hash and keep running their installed engine until the desktop app updates (fresh installs of an older pinned Linux build also need the updated desktop build).

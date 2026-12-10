@@ -130,8 +130,6 @@ jobs:
           fi
       - if: env.WANTED == 'true'
         name: Build and package desktop
-        env:
-          OPENCODE_BROWSER_ENGINE_TRUST: ${{ steps.engine.outputs.trust }}
         run: |
           apps/desktop/scripts/set-crate-version.sh "$PWD" "$OPENCODE_RUNE_VERSION"
           cargo build --locked -p opencode-desktop --profile release-quick
