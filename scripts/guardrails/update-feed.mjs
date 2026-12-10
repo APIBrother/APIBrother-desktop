@@ -1,9 +1,8 @@
 // Checks that no release build can be sent to another vendor's update feed. `features/updater`
 // has one release feed, `protocol.rs` `DEFAULT_SERVICE_URL`, and every platform builds its
 // manifest URL from it and nothing else, so it stays empty until Brocode publishes a feed of its
-// own: a non-empty value turns the updater back on for release builds. No `anoma.ly` URL belongs
-// in the updater either, comment or code; the one exception is `windows::EXPECTED_PUBLISHER`, the
-// certificate subject a download's signer is compared with, never a URL the app fetches.
+// own: a non-empty value turns the updater back on for release builds. No `anoma.ly` URL belongs in
+// the updater either, comment or code.
 // Runs on Bun or Node >= 18. Usage: node scripts/guardrails/update-feed.mjs
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -12,9 +11,6 @@ import { gitLsFiles } from "./rust-scan.mjs";
 
 const root = join(fileURLToPath(new URL("../..", import.meta.url)));
 
-// The signing identity the Windows updater checks a download against. A certificate's subject
-// name, not a destination: the updater never requests it.
-const PUBLISHER = /pub const EXPECTED_PUBLISHER: &str = "Anomaly Innovations, Inc https:\/\/anoma\.ly\/";/;
 // The release feed every release build follows.
 const FEED = /pub const DEFAULT_SERVICE_URL: &str = "([^"]*)";/;
 
@@ -37,8 +33,8 @@ for (const f of files) {
         found++;
       }
     }
-    if (!line.includes("anoma.ly") || PUBLISHER.test(line)) continue;
-    console.error(`  ERROR  ${where}  no anoma.ly URL belongs in the updater, and a certificate identity is the only exception: ${line.trim().replace(/\s+/g, " ")}`);
+    if (!line.includes("anoma.ly")) continue;
+    console.error(`  ERROR  ${where}  no anoma.ly URL belongs in the updater: ${line.trim().replace(/\s+/g, " ")}`);
     found++;
   }
 }

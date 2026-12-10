@@ -31,11 +31,19 @@ A push, a tag or a pull request publishes nothing. The dispatch is the release.
   `scripts/publish-desktop.sh --version 0.0.0-dev-<run> --require windows-x64 pub` (pinned
   `WRANGLER_VERSION`). That script stages every file whose bytes changed under
   `staging/desktop/<version>/<run>/`, downloads each one again and re-hashes it, then promotes the
-  verified bytes to the bucket root: `SHA256SUMS` next, `brocode-desktop-latest.json` **last**, then
-  checks every file the manifest names answers 200. A run that fails or is cancelled before that
-  leaves every customer download exactly as it was.
-- **Leaves the previous download in place** for a platform this build lacks: the manifest omits it
-  and the job summary says so, so a missing macOS build never removes the last one.
+  verified bytes to the bucket root and writes `brocode-desktop-latest.json` **last**; it then
+  checks every file the manifest names answers 200. There is no root `SHA256SUMS`: that key belongs
+  to the CLI installers, and the manifest already carries every SHA-256. A run that fails before
+  the promote changes nothing a customer downloads; once the promote starts, the window below
+  applies.
+- **Carries the platforms it did not rebuild** into the manifest: a macOS entry the live manifest
+  already has is downloaded from the root, re-hashed against that manifest, and kept, so a failed
+  macOS job never drops macOS. A platform neither this build nor the live manifest has is omitted,
+  with a warning.
+- **The promote is not atomic**: objects are replaced one at a time and the manifest last. For the
+  seconds a promote takes, a reader of the old manifest can fetch a binary that was just replaced
+  and see a hash mismatch. The desktop's CLI sidecar comes from the CLI's own `latest.json`, not
+  this manifest, so installs are unaffected.
 
 A file whose bytes did not change is not uploaded again. Staging objects stay in the bucket after
 a successful publish (harmless, and the only way to re-check what ran); delete

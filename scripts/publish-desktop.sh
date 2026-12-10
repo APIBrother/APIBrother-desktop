@@ -2,9 +2,14 @@
 # Publishes the desktop builds to the R2 bucket behind dl.apibrother.com, staged and verified like
 # the CLI's release.yml: every file this build changes is uploaded to
 # staging/desktop/<version>/<run>/ first, downloaded again from the public host and re-hashed, and
-# only the re-hashed bytes are promoted to the bucket root. SHA256SUMS goes next and
-# brocode-desktop-latest.json last, so a run that fails part-way leaves every customer download as
-# it was.
+# only the re-hashed bytes are promoted to the bucket root. The manifest
+# (brocode-desktop-latest.json) is written last, so a run that fails part-way leaves every customer
+# download as it was.
+#
+# This script owns only brocode-desktop-* keys. The bucket root belongs to the CLI installers too
+# (brocode/scripts/install.sh, install.ps1, check-r2-release.sh): it must never write SHA256SUMS,
+# latest.json, install.sh or install.ps1, or a desktop publish would break every new CLI install.
+# scripts/guardrails/release-keys.mjs enforces that.
 #
 # Usage: scripts/publish-desktop.sh [--version V] [--require PLATFORM[,PLATFORM]] <dir>
 # <dir> holds whatever of brocode-desktop-win-x64.exe, brocode-desktop-linux-x64.tar.gz,
@@ -14,12 +19,17 @@
 # (WRANGLER_VERSION, default 4.172.1), so the tool that writes the manifest cannot change under a
 # release.
 #
-# The manifest (brocode-desktop-latest.json) lists only what is here, and names each file the last
-# manifest had but this build lacks in a warning: a missing macOS build (the CLI it bundles has no
-# darwin binary yet) leaves the earlier one in the bucket and downloadable. A file whose bytes did
-# not change is not re-uploaded. The version comes from --version, else the app's Info.plist inside
-# the macOS arm64 zip, else the Windows app in brocode-desktop-windows-x64.zip. It is published here
-# and in the manifest.
+# The manifest lists every platform the bucket can still serve: what this build has, plus the entry
+# the live manifest already has for a platform this build lacks (re-downloaded and re-hashed from
+# the root, so a failed macOS job never drops macOS). Only a platform the live manifest does not
+# have either is omitted, with a warning. A file whose bytes did not change is not uploaded again.
+# The version comes from --version, else the app's Info.plist inside the macOS arm64 zip, else the
+# Windows app in brocode-desktop-windows-x64.zip. It is published here and in the manifest.
+#
+# The promote is not atomic: objects are replaced one at a time and the manifest last. Until the
+# manifest lands, a reader of the old manifest can fetch a binary that has just been replaced and
+# see a hash mismatch for the seconds a promote takes. (The desktop's CLI sidecar fetch reads the
+# CLI's own latest.json, not this manifest, so it is unaffected.)
 set -euo pipefail
 
 DIR=""
@@ -46,6 +56,8 @@ sha256() {
     else shasum -a 256 "$1" | cut -d' ' -f1
     fi
 }
+
+size() { wc -c < "$1" | tr -d ' '; }
 
 put() { # put <key> <file>
     npx --yes "wrangler@$WRANGLER_VERSION" r2 object put "$R2_BUCKET/$1" --file "$2" --remote
@@ -98,23 +110,48 @@ old=$(curl -fsS --retry 3 "$PUBLIC/brocode-desktop-latest.json" 2>/dev/null) || 
 [[ -n $old ]] || old='{}'
 case $old in \{*) ;; *) old='{}' ;; esac
 
+# A platform this run did not rebuild: keep the entry the live manifest has, but only after the
+# file at the root hashes to it. This is what keeps macOS in the manifest when its job failed.
+carry="$DIR/.carry.txt"
+: > "$carry"
 for entry in "${files[@]}"; do
     platform=${entry%%|*}
     file=${entry#*|}
     [ -f "$DIR/$file" ] && continue
-    note=$(jq -r --arg p "$platform" '.files[]? | select(.platform == $p) | "manifest: no '"$file"' in this build; dl.apibrother.com keeps publishing the last one (\(.sha256[0:12]))"' <<<"$old" 2>/dev/null || true)
-    [ -z "$note" ] && note="manifest: no $file in this build, and none published before (dl.apibrother.com has no $platform download)"
-    echo "warning: $note" >&2
-    if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then echo "- warning: $note" >> "$GITHUB_STEP_SUMMARY"; fi
+    prior_sha=$(jq -r --arg n "$file" '.files[]? | select(.name == $n) | .sha256 // empty' <<<"$old" 2>/dev/null || true)
+    prior_bytes=$(jq -r --arg n "$file" '.files[]? | select(.name == $n) | .bytes // empty' <<<"$old" 2>/dev/null || true)
+    if [ -z "$prior_sha" ]; then
+        note="manifest: no $file in this build, and none published before (dl.apibrother.com has no $platform download)"
+        echo "warning: $note" >&2
+        if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then echo "- warning: $note" >> "$GITHUB_STEP_SUMMARY"; fi
+        continue
+    fi
+    mkdir -p "$DIR/.carried"
+    get "$file" "$DIR/.carried/$file" || {
+        echo "::error::$PUBLIC/$file is in the manifest but not downloadable; nothing was published" >&2
+        exit 1
+    }
+    got=$(sha256 "$DIR/.carried/$file")
+    [ "$got" = "$prior_sha" ] || {
+        echo "::error::$file at the root is $got but the manifest says $prior_sha; nothing was published" >&2
+        exit 1
+    }
+    bytes=$(size "$DIR/.carried/$file")
+    [ -z "$prior_bytes" ] || [ "$bytes" = "$prior_bytes" ] || {
+        echo "::error::$file is $bytes bytes but the manifest says $prior_bytes; nothing was published" >&2
+        exit 1
+    }
+    printf '%s|%s|%s|%s\n' "$platform" "$file" "$bytes" "$got" >> "$carry"
+    echo "carry $file $got from the live manifest"
 done
 
-# The manifest, SHA256SUMS and the list of files whose bytes changed. Hashes are computed here and
-# checked again after the staged round-trip; nothing downstream is trusted.
-python3 - "$DIR" "$VERSION" "$old" "${files[@]}" <<'PY'
+# The manifest and the list of files whose bytes changed. Hashes are computed here and checked
+# again after the staged round-trip; nothing downstream is trusted.
+python3 - "$DIR" "$VERSION" "$old" "$carry" "${files[@]}" <<'PY'
 import datetime, hashlib, json, os, sys
-directory, version, old = sys.argv[1], sys.argv[2], json.loads(sys.argv[3] or "{}")
-entries, sums, changed = [], [], []
-for spec in sys.argv[4:]:
+directory, version, old, carry_path = sys.argv[1], sys.argv[2], json.loads(sys.argv[3] or "{}"), sys.argv[4]
+entries, changed = [], []
+for spec in sys.argv[5:]:
     platform, name = spec.split("|")
     path = os.path.join(directory, name)
     if not os.path.exists(path):
@@ -132,12 +169,18 @@ for spec in sys.argv[4:]:
     else:
         print("keep", name)
     entries.append({"platform": platform, "name": name, "bytes": size, "sha256": sha})
-    sums.append(f"{sha} *{name}")
+if os.path.exists(carry_path):
+    with open(carry_path) as f:
+        for line in f:
+            line = line.strip()
+            if not line:
+                continue
+            platform, name, size, sha = line.split("|")
+            entries.append({"platform": platform, "name": name, "bytes": int(size), "sha256": sha})
+entries.sort(key=lambda e: e["name"])
 built = datetime.datetime.now(datetime.timezone.utc).isoformat().replace("+00:00", "Z")
 with open(os.path.join(directory, "brocode-desktop-latest.json"), "w") as f:
     json.dump({"version": version, "builtAt": built, "files": entries}, f, indent=2)
-with open(os.path.join(directory, "SHA256SUMS"), "w") as f:
-    f.write("\n".join(sums) + ("\n" if sums else ""))
 with open(os.path.join(directory, "upload.txt"), "w") as f:
     f.write("\n".join(changed) + ("\n" if changed else ""))
 print("version", version, "built", built, "platforms", ", ".join(e["platform"] for e in entries))
@@ -162,23 +205,21 @@ while IFS= read -r file; do
     echo "verified $file $got"
 done < "$DIR/upload.txt"
 
-# SHA256SUMS and the manifest go through the same round-trip: they are the files readers depend on.
-for file in SHA256SUMS brocode-desktop-latest.json; do
-    put "$STAGING/$file" "$DIR/$file"
-    get "$STAGING/$file" "$verified/$file"
-    cmp -s "$DIR/$file" "$verified/$file" || {
-        echo "::error::$STAGING/$file read back changed; nothing was published" >&2
-        exit 1
-    }
-done
+# The manifest is the file readers depend on, so it goes through the same round-trip.
+put "$STAGING/brocode-desktop-latest.json" "$DIR/brocode-desktop-latest.json"
+get "$STAGING/brocode-desktop-latest.json" "$verified/brocode-desktop-latest.json"
+cmp -s "$DIR/brocode-desktop-latest.json" "$verified/brocode-desktop-latest.json" || {
+    echo "::error::$STAGING/brocode-desktop-latest.json read back changed; nothing was published" >&2
+    exit 1
+}
 
-# Promote the verified bytes. Binaries first, then SHA256SUMS, then the manifest last.
+# Promote the verified bytes. Binaries first, then the manifest last. Carried files are already at
+# the root and were hashed from there; they are not re-uploaded.
 while IFS= read -r file; do
     [ -n "$file" ] || continue
     put "$file" "$verified/$file"
     printf '%s -> %s\n' "$file" "$PUBLIC/$file"
 done < "$DIR/upload.txt"
-put SHA256SUMS "$verified/SHA256SUMS"
 put brocode-desktop-latest.json "$verified/brocode-desktop-latest.json"
 
 # The manifest is the last thing a reader sees; prove it is live and that every file it names
@@ -197,6 +238,6 @@ while IFS= read -r name; do
     }
 done < <(jq -r '.files[].name' "$verified/live-manifest.json")
 
-rm -f "$DIR/upload.txt"
-rm -rf "$verified"
+rm -f "$DIR/upload.txt" "$DIR/.carry.txt"
+rm -rf "$verified" "$DIR/.carried"
 echo "published version $VERSION to $PUBLIC (staged at $STAGING)"

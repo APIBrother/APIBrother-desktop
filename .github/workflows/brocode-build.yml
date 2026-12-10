@@ -201,10 +201,11 @@ jobs:
           retention-days: 14
 
   publish:
-    # Only dev reaches customers, and only when Windows and Linux built: a platform the manifest
-    # lacks (macOS, while the CLI has no darwin binary) skipped its job, which is not a failure.
+    # Only dev reaches customers (a dispatch with no ref), and only when Windows and Linux built: a
+    # platform the manifest lacks (macOS, while the CLI has no darwin binary) skipped its job,
+    # which is not a failure.
     if: >-
-      (github.event_name == 'push' || (github.ref == 'refs/heads/dev' && inputs.ref == ''))
+      github.ref == 'refs/heads/dev' && inputs.ref == ''
       && needs.windows.result == 'success' && needs.linux.result == 'success'
     needs: [windows, linux, macos]
     runs-on: ubuntu-latest

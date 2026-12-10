@@ -4,7 +4,7 @@ name: Brocode PR Build
 # macOS app ("Brocode · <branch>.app", com.apibrother.brocode.pr.<N>, badged icon)
 # (ad-hoc signed: PR code never reaches the release environment), unsigned Windows setups
 # (x64, arm64) under the same name and id, and unsigned Linux x64 packages
-# (opencode-rune-linux-build.yml, as release.yml builds them), kept as workflow artifacts for
+# (opencode-rune-linux-build.yml, as the release workflow builds them), kept as workflow artifacts for
 # 7 days. Nothing is published as a GitHub release.
 
 # brocode: upstream builds on Blacksmith runners this fork lacks; run by hand only.
@@ -151,7 +151,7 @@ jobs:
         run: |
           rustup toolchain install
           [ "${{ matrix.arch }}" = x64 ] || rustup target add aarch64-pc-windows-msvc
-      # Reads dev's cache (release.yml saves it); PRs don't save their own.
+      # Reads dev's cache (the release workflow saves it); PRs don't save their own.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: windows-${{ matrix.arch }}

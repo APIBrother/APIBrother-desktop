@@ -1,10 +1,11 @@
 name: Brocode CI
 
-# Cheap guardrails on every PR to dev: the same `scripts/guardrails.sh` a person runs before
-# pushing (crate layers and cycles, file sizes, no tests, dialog presets, stories/commands/i18n,
-# plugin props, network trust, the update feed, the browser-engine source, and the cursor
-# allowlist). This repository is public, so a hosted runner costs no minutes; nothing here is
-# self-hosted, builds a release, or holds a secret.
+# Cheap guardrails on every PR to dev, including from a fork (no secrets are involved): the same
+# `scripts/guardrails.sh` a person runs before pushing (crate layers and cycles, file sizes, no
+# tests, dialog presets, stories/commands/i18n, plugin props, network trust, the update feed, the
+# browser-engine source, the release keys, and the cursor allowlist). This repository is public, so
+# a hosted runner costs no minutes; nothing here is self-hosted, builds a release, or holds a
+# secret.
 #
 # The release workflow (brocode-build.yml) does no PR work: it builds and publishes only when a person
 # dispatches it on dev (docs/releasing.md).
@@ -26,7 +27,6 @@ defaults:
 
 jobs:
   guardrails:
-    if: github.event.pull_request.head.repo.full_name == github.repository || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:

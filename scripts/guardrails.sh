@@ -10,6 +10,7 @@
 #   - scripts/guardrails/update-feed.mjs (the updater follows no feed and names no upstream host)
 #   - scripts/guardrails/engine-source.mjs (no release build fetches or trusts another vendor's browser engine)
 #   - scripts/guardrails/engine-revision.mjs (the browser engine's inputs change only together with ENGINE_REVISION)
+#   - scripts/guardrails/release-keys.mjs (the desktop publisher writes only brocode-desktop-* objects, never the CLI's SHA256SUMS/latest.json/installers)
 #   - scripts/guardrails/cursor-allow.mjs (every cursor the app sets is in scripts/cursor-allow.txt with the official line that justifies it)
 #
 # Slow compile/lint checks remain separate:
