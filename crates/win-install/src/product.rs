@@ -4,7 +4,8 @@
 pub const EXE: &str = "brocode-desktop.exe";
 /// Who Apps & features and the exe's version resource (CompanyName) say made the app: `OpenCode`,
 /// as OpenCode Desktop shows in both. A display name only; the signature the updater trusts is
-/// the certificate's (`updater::windows::EXPECTED_PUBLISHER` in the app).
+/// the certificate's (`updater::windows::EXPECTED_PUBLISHER` in the app, empty while Brocode
+/// ships unsigned).
 pub const PUBLISHER: &str = "API Brother";
 pub const HOMEPAGE: &str = "https://apibrother.com";
 /// The scheme OpenCode Desktop registers. The install takes it too, so `opencode://open?project=…`

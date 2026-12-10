@@ -22,9 +22,6 @@ defaults:
   run:
     shell: bash
 
-env:
-  SEER_TEAM_ID: 5NZ4Q7NXJ4
-
 jobs:
   guardrails:
     if: github.event.pull_request.head.repo.full_name == github.repository

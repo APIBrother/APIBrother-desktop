@@ -22,7 +22,7 @@ const FALLBACK = /^\s*(?:pub(?:\([^)]*\))?\s+)?const (SOURCE|TRUST)\b/;
 const UNWRAP_OR = /option_env!\([^)]*\)\s*\.unwrap_or(?:_else)?\([^"]*"([^"]*)"/;
 // The build-time overrides are `option_env!`, so a release build compiled with one set fetches an
 // engine again. No workflow may pass either.
-const WORKFLOWS = [".github/workflows/release.yml", ".github/workflows/opencode-rune-linux-build.yml"];
+const WORKFLOWS = [".github/workflows/brocode-build.yml", ".github/workflows/opencode-rune-linux-build.yml"];
 const WORKFLOW_ENV = /\bOPENCODE_BROWSER_ENGINE_(SOURCE|TRUST)\b/;
 
 const files = gitLsFiles(root, "crates/browser-pane/*.rs");

@@ -34,11 +34,13 @@ pub const TEAM_BUNDLE_ID: &str = "com.apibrother.brocode";
 pub fn is_updatable_bundle_id(bundle_id: &str) -> bool {
     bundle_id == TEAM_BUNDLE_ID
 }
-const EXPECTED_SIGNING_TEAM: &str = "5NZ4Q7NXJ4";
+// Brocode ships unsigned (ad-hoc) until it has a Developer ID of its own, so no team is trusted: an
+// empty team makes `update_requirement` match nothing.
+const EXPECTED_SIGNING_TEAM: &str = "";
 
 /// The code requirement every update must satisfy (`codesign --verify -R`): Apple's anchor, the
-/// bundle id, a Developer ID certificate of Anomaly's team, and Apple's notarization, as Hex's
-/// `app/update-requirement.txt`.
+/// bundle id, a Developer ID certificate of the release's team, and Apple's notarization. Brocode
+/// has no team yet, so `team` is empty and nothing matches.
 fn update_requirement(bundle_id: &str, team: &str, notarized: bool) -> String {
     let base = format!("anchor apple generic and identifier \"{bundle_id}\" and certificate 1[field.1.2.840.113635.100.6.2.6] exists and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf[subject.OU] = \"{team}\"");
     if notarized { format!("{base} and notarized") } else { base }
@@ -109,7 +111,7 @@ pub fn platform(exe: &Path, updates: PathBuf) -> Option<Mac> {
         return None;
     }
     let local_loopback_test = feed::debug_skip_gatekeeper() && feed::loopback(&service) && bundle.team.is_none();
-    // Always Anomaly's team, never whichever team signed the running bundle.
+    // The release's own team, never whichever team signed the running bundle.
     let (check_team, check_gatekeeper) = if local_loopback_test { (None, false) } else { (Some(EXPECTED_SIGNING_TEAM.to_owned()), true) };
     sweep_old_stages(&updates);
     sweep_swap_leftovers(&app);
@@ -446,7 +448,7 @@ pub fn verify_bundle(app: &Path, expected_id: &str, expected_team: Option<&str>,
     }
     let cs = codesign.arg(app).output().map_err(|e| format!("failed to run codesign: {e}"))?;
     if !cs.status.success() {
-        return Err(format!("the update's code signature is not Anomaly's notarized Developer ID: {}", String::from_utf8_lossy(&cs.stderr).trim()));
+        return Err(format!("the update's code signature is not the release's notarized Developer ID: {}", String::from_utf8_lossy(&cs.stderr).trim()));
     }
     let Some(expected_team) = expected_team else { return Ok(()) };
     if info.team.as_deref() != Some(expected_team) {

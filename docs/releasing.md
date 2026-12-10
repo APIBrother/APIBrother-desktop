@@ -1,138 +1,89 @@
 # Releasing Brocode
 
-## Downloading the desktop app (this fork's own builds)
+## Where builds go
 
-Brocode desktop does not update itself: no update feed is published yet
-(`features/updater/src/feed.rs`, `release_feed`), so a release build checks for nothing and the
-in-app Check for Updates… opens https://apibrother.com/download. Shipping an update today means
-publishing a new build here and telling users to download it.
+[dl.apibrother.com](https://dl.apibrother.com) — our own R2 bucket (`brocode`), the same host the
+CLI publishes to. There is no upstream release service, no GitHub release and no signing identity:
+desktop builds are **unsigned** (macOS ad-hoc), and the app has **no updater feed** yet.
 
-[dl.apibrother.com](https://dl.apibrother.com) is served by `.github/workflows/brocode-build.yml`,
-which builds and publishes with nobody at the keyboard:
+`.github/workflows/brocode-build.yml` builds and publishes, and nothing else does:
 
 ```
-merge to dev  ->  the push builds Windows, Linux, macOS  ->  publish to dl.apibrother.com
+dispatch brocode-build.yml on dev  ->  Windows, Linux, macOS build on hosted runners  ->  staged,
+verified publish to dl.apibrother.com with brocode-desktop-latest.json last
 ```
 
-- A push to `dev` runs the build. Every artifact bundles the brocode CLI from
-  `https://dl.apibrother.com/latest.json`, checked against the manifest's SHA-256
-  (`scripts/fetch-brocode-cli.sh`): Windows ships the per-user setup
-  (`brocode-desktop-win-x64.exe`) with `brocode-cli.exe` inside, Linux a tarball of the app and
-  the CLI, macOS a `Brocode.app` zip with the CLI in `Contents/Resources`.
-- `publish` runs only after Windows and Linux built, and only from `dev`, and runs
-  `scripts/publish-desktop.sh --version 0.0.0-dev-<run> --require windows-x64 pub`. The script
-  writes `brocode-desktop-latest.json` (version, sizes, SHA-256) and uploads the files whose
-  bytes changed; a platform it did not get is named in a warning and in the job summary, and
-  the previous download for it stays in the bucket. That is how macOS ships: until the CLI
-  release publishes `brocode-darwin-arm64`, the macOS job skips itself (with a warning) and
-  Windows publishes alone.
-- `gh workflow run brocode-build.yml --ref <branch>` builds any branch by hand; only `dev`
-  publishes, and a branch's artifacts stay in the run.
+A push, a tag or a pull request publishes nothing. The dispatch is the release.
 
-`.github/workflows/release.yml` builds, signs and publishes the desktop app to `https://anoma.ly/release` (app `opencode`, artifact `desktop-rune`: `opencode/desktop-rune/<channel>`).
+## What a release does
 
-## Channels
+`brocode-build.yml` (`workflow_dispatch`, `ref` empty = the dispatched `dev` commit):
 
-**dev** is the only desktop channel. There is no stable channel.
+- **Builds** Windows x64, Linux x64 and macOS arm64/x64 on `*-latest` hosted runners. (This repo is
+  public, so hosted minutes are free; nothing runs on a self-hosted runner.) Each artifact bundles
+  the brocode CLI from `https://dl.apibrother.com/latest.json`, checked against the manifest's
+  SHA-256 (`scripts/fetch-brocode-cli.sh`): Windows ships the per-user setup
+  (`brocode-desktop-win-x64.exe`) with `brocode-cli.exe` inside; Linux is a tarball of the app and
+  the CLI; macOS is a `Brocode.app` zip with the CLI in `Contents/Resources`.
+- **Skips macOS alone** while the CLI manifest has no `brocode-darwin-arm64` /
+  `brocode-darwin-x64`: the job warns and does not fail the release.
+- **Publishes** only on `dev`, and only when Windows and Linux built, by running
+  `scripts/publish-desktop.sh --version 0.0.0-dev-<run> --require windows-x64 pub` (pinned
+  `WRANGLER_VERSION`). That script stages every file whose bytes changed under
+  `staging/desktop/<version>/<run>/`, downloads each one again and re-hashes it, then promotes the
+  verified bytes to the bucket root: `SHA256SUMS` next, `brocode-desktop-latest.json` **last**, then
+  checks every file the manifest names answers 200. A run that fails or is cancelled before that
+  leaves every customer download exactly as it was.
+- **Leaves the previous download in place** for a platform this build lacks: the manifest omits it
+  and the job summary says so, so a missing macOS build never removes the last one.
 
-- **dev**: checks `dev` every six hours (`17 */6 * * *` UTC). A scheduled run skips the builds when no app files changed; dispatching `dev` builds immediately. Each release publishes `0.0.0-dev-<n>` with all 14 targets. A failed build, signing step or package check leaves the previous complete release available. Once the release service has it, the last job tags `v0.0.0-dev-<n>` on the released commit and mirrors the same signed files, byte for byte, to that tag's GitHub release, marked latest, with notes generated since the previous dev tag. The release's `notes_url` points at that GitHub release.
-- **check**: dispatch from `dev`. It builds, signs and verifies, and publishes nothing. Its last job pushes and deletes a throwaway `v0.0.0-test-<n>` tag.
+A file whose bytes did not change is not uploaded again. Staging objects stay in the bucket after
+a successful publish (harmless, and the only way to re-check what ran); delete
+`staging/desktop/<version>/` once you are happy with the release.
 
-```sh
-gh workflow run release.yml -R anomalyco/opencode-rune --ref dev -f channel=dev
-```
+## First run (once, by the integrator)
 
-Tags start nothing, and the workflow has no ref input: a run always releases `github.sha` on `dev`.
+1. The R2 bucket `brocode` exists and `dl.apibrother.com` is attached to it as the public custom
+   domain (the CLI already uses this; desktop objects sit beside `latest.json`).
+2. Repository secrets on `APIBrother/APIBrother-desktop`:
+   - `CLOUDFLARE_API_TOKEN` — an API token with **Account → Workers R2 Storage → Edit**.
+   - `CLOUDFLARE_ACCOUNT_ID` — the account that owns the bucket.
+   Nothing else is needed: no Apple, Azure or GitHub release credentials.
+3. `https://dl.apibrother.com/latest.json` (the CLI manifest) exists, so the builds can bundle the
+   CLI. macOS builds wait for the first CLI release that lists `brocode-darwin-arm64` and
+   `brocode-darwin-x64`.
+4. Dispatch the first release and watch it:
 
-PR builds (`opencode-rune-pr-build.yml`) are separate: each PR run keeps an ad-hoc signed macOS app and unsigned Windows and Linux x64 builds as workflow artifacts for 7 days, and publishes nothing.
+   ```sh
+   gh workflow run brocode-build.yml -R APIBrother/APIBrother-desktop --ref dev
+   gh run watch -R APIBrother/APIBrother-desktop
+   ```
 
-To build Linux packages of any branch or commit without a PR or a publish (x64, and arm64 when asked), run `opencode-rune-linux-build.yml`; its artifact is kept for 7 days:
+5. Check the result by reading the public files, never the job log alone:
 
-```sh
-gh workflow run opencode-rune-linux-build.yml -R anomalyco/opencode-rune -f ref=<branch> [-f arm64=true]
-```
+   ```sh
+   curl -fsSL https://dl.apibrother.com/brocode-desktop-latest.json | jq .
+   curl -fsSL -o /tmp/brocode-desktop-linux-x64.tar.gz https://dl.apibrother.com/brocode-desktop-linux-x64.tar.gz
+   sha256sum /tmp/brocode-desktop-linux-x64.tar.gz   # equals the manifest's linux-x64 sha256
+   ```
 
-## Latest downloads
+## Unsigned builds and updates
 
-Each link redirects to the dev channel's current file. Append `/info` to a link for its version, byte size and SHA-256. The same files are on the newest [GitHub release](https://github.com/anomalyco/opencode-rune/releases/latest).
+- **Windows:** SmartScreen shows "unknown publisher" until Brocode has an Authenticode identity;
+  the user chooses *More info → Run anyway*.
+- **macOS:** the app is ad-hoc signed, not notarized: right-click → *Open*, or
+  `xattr -dr com.apple.quarantine Brocode.app`.
+- **No update feed.** `features/updater` is off in release builds (`DEFAULT_SERVICE_URL` is empty,
+  `EXPECTED_PUBLISHER` and the macOS `EXPECTED_SIGNING_TEAM` are empty so nothing verifies) and
+  Settings' update action opens the download page. Publish a feed only after Brocode has its own
+  signing identity and an app-identity check (`MASTER_TODO` MT-46).
 
-| Platform | Dev |
-| --- | --- |
-| macOS Apple Silicon | [DMG](https://anoma.ly/release/opencode/desktop-rune/dev/macos-arm64-dmg) · [update ZIP](https://anoma.ly/release/opencode/desktop-rune/dev/macos-arm64) |
-| macOS Intel | [DMG](https://anoma.ly/release/opencode/desktop-rune/dev/macos-x64-dmg) · [update ZIP](https://anoma.ly/release/opencode/desktop-rune/dev/macos-x64) |
-| Windows x64 | [setup](https://anoma.ly/release/opencode/desktop-rune/dev/windows-x64-setup) · [update ZIP](https://anoma.ly/release/opencode/desktop-rune/dev/windows-x64) |
-| Windows arm64 | [setup](https://anoma.ly/release/opencode/desktop-rune/dev/windows-arm64-setup) · [update ZIP](https://anoma.ly/release/opencode/desktop-rune/dev/windows-arm64) |
-| Linux x64 | [AppImage](https://anoma.ly/release/opencode/desktop-rune/dev/linux-x64-appimage) · [DEB](https://anoma.ly/release/opencode/desktop-rune/dev/linux-x64-deb) · [RPM](https://anoma.ly/release/opencode/desktop-rune/dev/linux-x64-rpm) |
-| Linux arm64 | [AppImage](https://anoma.ly/release/opencode/desktop-rune/dev/linux-arm64-appimage) · [DEB](https://anoma.ly/release/opencode/desktop-rune/dev/linux-arm64-deb) · [RPM](https://anoma.ly/release/opencode/desktop-rune/dev/linux-arm64-rpm) |
+## Pull requests
 
-The Mac and Windows updaters read the bare `<os>-<arch>` ZIP targets. Linux uses manual downloads; its packages are built on Ubuntu 24.04. Set the AppImage's executable bit before launching it (`chmod +x`). The release registry authorizes the artifact and channels; adding a target requires no registry change.
-
-## Comparison with the official desktop
-
-Source: [official release workflow](https://github.com/anomalyco/opencode/blob/38bd73789a43bf043599d6196af96583228035d7/.github/workflows/release.yml) and [desktop publisher](https://github.com/anomalyco/opencode/blob/38bd73789a43bf043599d6196af96583228035d7/.github/release/publish-desktop.sh).
-
-| | Official | Rune |
-| --- | --- | --- |
-| Cadence | Six-hour dev schedule; beta on push; dispatch from dev for latest | Six-hour dev schedule with app-change gate; dispatch for dev or check |
-| macOS | arm64 + x64 DMG and ZIP; legacy `.app.tar.gz` on latest | arm64 + x64 DMG and ZIP |
-| Windows | x64 + arm64 signed installer EXE | x64 + arm64 signed setup EXE and signed application ZIP |
-| Linux | x64 + arm64 AppImage, DEB, RPM; per-architecture Electron update feeds | Same architectures and packages; manual updates |
-| Signing | Apple Developer ID and notarization; Azure Authenticode; unsigned Linux packages | Same signing policy; every artifact checked against the producing job's SHA256SUMS digest |
-| Publishing | `opencode.ai/files` (R2); `desktop` / distribution `opencode` at `opencode.ai/update`; `dev`, `beta`, `latest` | `anoma.ly/release/opencode/desktop-rune`, `dev` only, mirrored to GitHub releases; target names in the links above |
-
-On a fully active day the schedule can build 24 OS/architecture combinations, up from seven (five Windows x64, one Windows arm64 and one Mac arm64). The change gate keeps idle runs to one Linux planning job, and concurrency lets the active release finish with only the newest pending run per channel. If runner spend exceeds budget, reduce the number of scheduled releases while retaining every target in each publish.
-
-## Browser engine
-
-The browser pane is unavailable in release builds until Brocode publishes an engine of its own. A
-release build is compiled with `crates/browser-pane/src/source.rs` `DEV_SOURCE` and `DEV_TRUST`
-empty, so the pane says the browser isn't published, fetches nothing, and starts no engine an
-earlier build left on disk (`scripts/guardrails/engine-source.mjs` holds both empty). The release
-workflow builds, signs and publishes no engine, and `plan` reads no engine index.
-
-A build that ships an engine of its own sets `OPENCODE_BROWSER_ENGINE_SOURCE` and
-`OPENCODE_BROWSER_ENGINE_TRUST` together when it is compiled; a non-empty default is allowed only
-in a `debug_assertions` arm, and nothing upstream is fetched or trusted.
-
-### Trust rules (`crates/browser-pane/src/source.rs`)
-
-- **Release builds (all targets):** `DEV_SOURCE` and `DEV_TRUST` are `""` — `Fault::NotPublished`, no request, no download, no pane.
-- **Windows debug builds:** `http://127.0.0.1:47981/index.json` with `local` — the engine `bun apps/browser-engine/scripts/serve.ts` serves.
-- **A build with its own engine:** `publisher:<name>` (Windows: the Authenticode subject every `.exe` and `.dll` in the archive carries; macOS: the Developer ID team), `sha256:<hex>` for unsigned Linux archives, or `local` for a loopback or `file:` source.
-
-## Security boundary
-
-- Build and verify jobs run repository code with no environment, secrets or `id-token`.
-- Sign and publish jobs use the protected `release` environment, which can deploy only from `dev`. They sparse-check out only `.github/release/` at `github.sha` and treat artifacts as data, checked against the SHA256SUMS digest the job that built them reported.
-- Signing credentials are stored outside the repository and fetched via GitHub OIDC only inside the step that uses them (`.github/release/with-secrets.sh`), never exported into `$GITHUB_ENV`.
-- The `release` environment holds only non-secret identifiers (`AZURE_*` and Apple notary IDs); repository and environment secrets stay empty.
-- The release service authorizes publishes via GitHub OIDC restricted to `anomalyco/opencode-rune`, `.github/workflows/release.yml`, `refs/heads/dev` and the `release` environment.
-- Changes to `.github/` require code-owner approval (`.github/CODEOWNERS`).
-- PR builds are never signed with release credentials. Their macOS app is ad-hoc signed.
-
-## The model catalogue is generated, not typed
-
-The customer gets one model, **DeepSeek V4.1 Flash**, published under the alias
-`brocode`. Whatever else the gateway serves is a routing device inside it, not a
-product: it must never appear in a picker, label, description or default.
-
-`scripts/models.json` is the checked-in catalogue the app ships with.
-`scripts/sync-models.mjs` renders it as the `apibrother` provider block and can
-regenerate it from the gateway:
-
-```bash
-node scripts/sync-models.mjs --update      # rewrite scripts/models.json from https://ai.apibrother.com/v1/models
-node scripts/sync-models.mjs               # print the provider block
-node scripts/sync-models.mjs --write ~/.config/opencode/opencode.jsonc
-node scripts/sync-models-test.mjs          # one model, and no drift from the gateway
-```
-
-The gateway lists the hero id and the devices behind it separately; the script
-picks the hero's row, takes its display name, and publishes it only as
-`brocode` (the gateway maps `brocode` to `deepseek-v4.1-flash`). The test fails
-when the gateway's catalogue and `scripts/models.json` disagree, so a gateway
-change opens a one-line diff instead of shipping a stale list. Use
-`--offline` only where the network is known to be absent.
+`.github/workflows/ci.yml` runs `scripts/guardrails.sh` on every PR to `dev` (hosted runner, no
+secrets): crate layers and cycles, file sizes, the no-tests rule, dialog presets, stories/commands/
+i18n, plugin props, network trust, the empty update feed and browser-engine source, and the cursor
+allowlist. Run the same script locally before pushing.
 
 ## Verifying a release candidate
 
@@ -158,3 +109,27 @@ grep -ci panic "$TMP/scene.log"             # must be 0
 
 `--scene demo` is expected to sit until the timeout kills it (exit 124); that is
 a live window, not a hang. A crash shows as a non-124 exit or a panic line.
+
+## The model catalogue is generated, not typed
+
+The customer gets one model, **DeepSeek V4.1 Flash**, published under the alias
+`brocode`. Whatever else the gateway serves is a routing device inside it, not a
+product: it must never appear in a picker, label, description or default.
+
+`scripts/models.json` is the checked-in catalogue the app ships with.
+`scripts/sync-models.mjs` renders it as the `apibrother` provider block and can
+regenerate it from the gateway:
+
+```bash
+node scripts/sync-models.mjs --update      # rewrite scripts/models.json from https://ai.apibrother.com/v1/models
+node scripts/sync-models.mjs               # print the provider block
+node scripts/sync-models.mjs --write ~/.config/opencode/opencode.jsonc
+node scripts/sync-models-test.mjs          # one model, and no drift from the gateway
+```
+
+The gateway lists the hero id and the devices behind it separately; the script
+picks the hero's row, takes its display name, and publishes it only as
+`brocode` (the gateway maps `brocode` to `deepseek-v4.1-flash`). The test fails
+when the gateway's catalogue and `scripts/models.json` disagree, so a gateway
+change opens a one-line diff instead of shipping a stale list. Use
+`--offline` only where the network is known to be absent.
