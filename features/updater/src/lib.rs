@@ -17,13 +17,14 @@
 //!   then atomically replacing the AppImage or elevating `dpkg`/`apt`/`zypper`/`dnf`/`yum`/`rpm`
 //!   via `pkexec` and relaunching). Snap, Flatpak and distro packages disable the updater.
 //!
-//! All follow the one channel this app ships on, `dev`, and, once Brocode publishes a feed, check
-//! ten seconds after launch and every ten minutes, also while an update is staged so a newer
-//! release replaces it. Only an install that is ours to replace updates itself (macOS: a
-//! writable, non-translocated team bundle; Windows: the setup's `install.json` receipt); any
-//! other copy keeps checking and links to the download. An administrator's `DisableUpdates`
-//! (macOS defaults key; Windows `SOFTWARE\Policies\Anomaly\OpenCode`) and source builds never
-//! check. The Updater plugin
+//! All follow the one channel this app ships on, `dev`. No release build checks yet: Brocode
+//! publishes no feed while `protocol::DEFAULT_SERVICE_URL` is empty, so the updater stays off.
+//! Once a feed is published it checks ten seconds after launch and every ten minutes, also while
+//! an update is staged so a newer release replaces it, and only an install that is ours to replace
+//! updates itself (macOS: a writable, non-translocated team bundle; Windows: the setup's
+//! `install.json` receipt); any other copy checks and links to the download. An administrator's
+//! `DisableUpdates` (macOS defaults key; Windows `SOFTWARE\Policies\Anomaly\OpenCode`) and source
+//! builds never check. The Updater plugin
 //! (`plugins/updater`) draws it, as Desktop's updater plugin does: the titlebar's Update pill while
 //! an update is ready, Settings > Updates, the toasts of a check the user asked for, and What's
 //! new. It reaches the service through the `Updater` Luau service, whose state, checks and

@@ -153,9 +153,10 @@ return plugin.defineWindow(function(ctx)
         end
     end
 
-    -- No updater in this build answers that nothing can check or install.
+    -- A request joins the one already running. Whether this build can check at all is `check()`'s
+    -- question: it answers "disabled" through `unavailable()`.
     local function act(name: machine.Action)
-        dispatchWindow({ type = "action.requested", action = name, available = Updater:State() ~= nil })
+        dispatchWindow({ type = "action.requested", action = name })
     end
 
     -- `renderer.tsx`'s TitlebarItem: shown while an update is ready, offered as a download or

@@ -20,9 +20,8 @@ export type State =
     | { status: "disposed" }
 
 export type Event =
-    -- The user asked from the menu, a command, Settings or the titlebar. `available` is false
-    -- while no updater runs.
-    { type: "action.requested", action: Action, available: boolean }
+    -- The user asked from the menu, a command, Settings or the titlebar.
+    { type: "action.requested", action: Action }
     -- The action finished and answered the user.
     | { type: "action.settled", attempt: number }
     | { type: "disposed" }
@@ -39,12 +38,11 @@ function machine.transition(state: State, event: Event): (State, { Effect })
         return { status = "disposed" }, {}
     end
     if event.type == "action.requested" then
+        -- Whether the host has an updater to do the work is `check()`'s question, answered through
+        -- `unavailable()`: a request that arrives while the host has not said yet (Starting, or a
+        -- build with none) must not turn into the download page here.
         if state.status == "installing" then
             return state, {}
-        end
-        -- No updater runs here: nothing can check or install, so the action is the download page.
-        if not event.available then
-            return state, if state.status == "idle" then { { type = "run", action = "download", attempt = 0 } } else {}
         end
         if state.status == "checking" and event.action == "check" then
             return state, {}

@@ -13,8 +13,9 @@ import { gitLsFiles } from "./rust-scan.mjs";
 const root = join(fileURLToPath(new URL("../..", import.meta.url)));
 
 // The signing identity the Windows updater checks a download against. A certificate's subject
-// name, not a destination: the updater never requests it.
-const PUBLISHER = /pub const EXPECTED_PUBLISHER: &str = "Anomaly Innovations, Inc https:\/\/anoma\.ly\/";/;
+// name, not a destination: the updater never requests it. Matched by its identifier, so rewording
+// or reformatting the const keeps it the one exception instead of turning it into a violation.
+const PUBLISHER = /^\s*(?:pub(?:\([^)]*\))?\s+)?const\s+EXPECTED_PUBLISHER\b/;
 // The release feed every release build follows.
 const FEED = /pub const DEFAULT_SERVICE_URL: &str = "([^"]*)";/;
 
