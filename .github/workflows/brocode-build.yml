@@ -4,11 +4,15 @@ name: Brocode desktop builds
 # macOS x64, each with the brocode CLI from dl.apibrother.com/latest.json inside as the app's
 # sidecar (scripts/fetch-brocode-cli.sh, sha256-checked).
 #
-# A push to dev builds and publishes to dl.apibrother.com (scripts/publish-desktop.sh) with no one
-# at the keyboard: merge to dev is shipping (docs/releasing.md, "Downloading the desktop app").
+# Dispatch only, and only dev publishes: a push or a tag ships nothing (docs/releasing.md).
 # workflow_dispatch builds any ref and publishes only from dev; another ref keeps its artifacts.
 #
-#   gh workflow run brocode-build.yml -R meeyao/brocode-desktop --ref <branch>
+#   gh workflow run brocode-build.yml -R APIBrother/APIBrother-desktop --ref <branch>
+#
+# The publish is staged and verified (scripts/publish-desktop.sh): every file whose bytes changed
+# goes to staging/desktop/<version>/<run>/ first, is downloaded again and re-hashed, and only then
+# replaces the file at the bucket root; brocode-desktop-latest.json is written last. A run that
+# fails before that step changes nothing a customer downloads.
 #
 # A platform whose CLI the manifest lacks (no brocode-darwin-arm64 yet, say) fails alone, and the
 # publish step says so and publishes the platforms that built.
@@ -48,6 +52,10 @@ defaults:
 
 env:
   CARGO_INCREMENTAL: "0"
+  # Pinned: the publish step writes the manifest through this wrangler, so the tool that writes it
+  # must not change under a release. The CLI's r2-mirror.yml pins the same version.
+  WRANGLER_VERSION: "4.172.1"
+  R2_BUCKET: brocode
 
 jobs:
   windows:
@@ -193,10 +201,11 @@ jobs:
           retention-days: 14
 
   publish:
-    # Only dev reaches customers, and only when Windows and Linux built: a platform the manifest
-    # lacks (macOS, while the CLI has no darwin binary) skipped its job, which is not a failure.
+    # Only dev reaches customers (a dispatch with no ref), and only when Windows and Linux built: a
+    # platform the manifest lacks (macOS, while the CLI has no darwin binary) skipped its job,
+    # which is not a failure.
     if: >-
-      (github.event_name == 'push' || (github.ref == 'refs/heads/dev' && inputs.ref == ''))
+      github.ref == 'refs/heads/dev' && inputs.ref == ''
       && needs.windows.result == 'success' && needs.linux.result == 'success'
     needs: [windows, linux, macos]
     runs-on: ubuntu-latest
@@ -221,9 +230,9 @@ jobs:
             fi
           done
           ls -l pub
-      - name: Publish to dl.apibrother.com
+      - name: Publish to dl.apibrother.com (staged, verified, manifest last)
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: 20b0a3b3121624c5e42cbab0910872ba
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           OPENCODE_RUNE_VERSION: 0.0.0-dev-${{ github.run_number }}
         run: bash scripts/publish-desktop.sh --version "$OPENCODE_RUNE_VERSION" --require windows-x64 pub

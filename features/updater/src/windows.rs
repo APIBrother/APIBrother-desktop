@@ -48,10 +48,10 @@ use super::platform::Platform;
 pub const EXE: &str = "opencode-desktop.exe";
 
 /// Who signs every program and library of a release: the signing certificate's subject name as
-/// `CertGetNameStringW` reads it (`CERT_NAME_SIMPLE_DISPLAY_TYPE`: the CN), the identity Azure
-/// Artifact Signing gives OpenCode's and Hex's Windows builds too. The release workflow's
-/// `verify-windows` job reads it from here.
-pub const EXPECTED_PUBLISHER: &str = "Anomaly Innovations, Inc https://anoma.ly/";
+/// `CertGetNameStringW` reads it (`CERT_NAME_SIMPLE_DISPLAY_TYPE`: the CN). Brocode ships unsigned
+/// until it has a signing identity of its own, so this is empty and no build or download is
+/// trusted: `release_signed` never matches, and every `Trust::Publisher` check refuses.
+pub const EXPECTED_PUBLISHER: &str = "";
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const DETACHED_PROCESS: u32 = 0x0000_0008;

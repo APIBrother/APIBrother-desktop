@@ -1,12 +1,10 @@
 # shellcheck shell=bash
 # Shared helpers for the release scripts. Sourced, never executed.
 #
-# .github/release/ and .github/workflows/release.yml are the security
-# boundary for releases (docs/releasing.md). Jobs that hold a secret or an
-# OIDC token check out only this directory and run only these scripts, on
-# verified artifacts that they treat as data: they never build, install
-# dependencies, or execute repository code or artifact contents. Every value
-# that names a destination comes from the environment the workflow sets.
+# .github/release/ holds the helper actions the desktop workflows share: upload a folder with a
+# SHA-256 checksum, download and verify it, and the pull-request naming plan. The release itself
+# publishes unsigned to our own R2 (docs/releasing.md) and holds no signing credential. A job that
+# treats an artifact as data never builds, installs dependencies, or executes its contents.
 
 set -euo pipefail
 
