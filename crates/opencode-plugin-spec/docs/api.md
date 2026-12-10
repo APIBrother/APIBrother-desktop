@@ -9,7 +9,7 @@ Contents: [Versioning](#versioning) · [Modules and globals](#modules-and-global
 Contract versions are `MAJOR.MINOR`. This is contract `1.14`.
 
 - A plugin names the contract it targets in plugin.toml: `contract = "1.0"`.
-- Minor versions (1.1, 1.2, …) only add: new optional properties on `ui.*` nodes and specs, new semantic tokens (each with a 1.0 fallback token), new services, methods, signals, contribution kinds and enum values. A plugin that targets 1.0 runs unchanged on every 1.x host.
+- Minor versions (1.1, 1.2, …) only add: new optional properties on `ui.*` nodes and specs, new optional fields on existing records, new semantic tokens (each with a 1.0 fallback token), new services, methods, signals, contribution kinds and enum values. A plugin that targets 1.0 runs unchanged on every 1.x host.
 - A host runs a plugin whose contract has the same major version. When the plugin targets a newer minor version than the host, the host still loads it and logs one warning in the console.
 - Unknown optional keys in a `ui.*` props table or a spec table log one warning per key in the console and fall back to the default. They never raise an error.
 - A deprecated property, method or token carries `@deprecated` in opencode.d.luau and in the docs, and keeps working for the whole 1.x line. Only contract 2.0 can remove it.

@@ -60,12 +60,7 @@ pub fn check_async(s: &App, done: Completer) {
     {
         let _ = s;
         done.complete(Data::Map(
-            [
-                ("phase".to_owned(), Data::String("error".into())),
-                ("error".to_owned(), Data::String(NO_UPDATER.into())),
-            ]
-            .into_iter()
-            .collect(),
+            [("phase".to_owned(), Data::String("disabled".into()))].into_iter().collect(),
         ));
     }
 }
