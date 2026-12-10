@@ -104,13 +104,16 @@ fn isolated(error: Option<&str>) -> bool {
     }
 }
 
+const ISOLATED_HINT: &str = "Updates are off in this isolated run (RUNE_DIRS_ROOT).";
+const DOWNLOAD_HINT: &str = "Get new versions from apibrother.com/download";
+
 /// Why updates are off: the isolated-run text when the updater said so (`ISOLATED`), else where a
 /// new version comes from, which the action next to it opens.
 fn disabled_description(error: Option<&str>) -> String {
     if isolated(error) {
-        return msg("check.isolated", "Updates are off in this isolated run (RUNE_DIRS_ROOT).");
+        return msg("check.isolated", ISOLATED_HINT);
     }
-    msg("check.download", "Get new versions from apibrother.com/download")
+    msg("check.download", DOWNLOAD_HINT)
 }
 
 fn updater_error(app: &App) -> Option<String> {
@@ -127,7 +130,7 @@ fn updater_error(app: &App) -> Option<String> {
 
 fn view(app: &App, p: &Pal) -> El {
     let phase = updater_phase(app);
-    let isolated = phase == Some("disabled") && isolated(updater_error(app).as_deref());
+    let isolated_run = phase == Some("disabled") && isolated(updater_error(app).as_deref());
     let (label_key, label_fallback, desc_key, desc_fallback, run) = match phase {
         None => ("action.checkNow", "Check now", "check.description", "Manually check for updates and install if available", None),
         Some("checking") => ("action.checking", "Checking…", "check.description", "Manually check for updates and install if available", None),
@@ -135,20 +138,8 @@ fn view(app: &App, p: &Pal) -> El {
         Some("ready") => ("action.installRestart", "Install and restart", "check.description", "Manually check for updates and install if available", Some("install")),
         Some("download-required") => ("action.download", "Download Brocode", "check.description", "Manually check for updates and install if available", Some("install")),
         Some("installing") => ("action.installing", "Installing…", "check.description", "Manually check for updates and install if available", None),
-        Some("disabled") if isolated => (
-            "action.unavailable",
-            "Updates unavailable",
-            "check.isolated",
-            "Updates are off in this isolated run (RUNE_DIRS_ROOT).",
-            None,
-        ),
-        Some("disabled") => (
-            "action.download",
-            "Download Brocode",
-            "check.download",
-            "Get new versions from apibrother.com/download",
-            Some("download"),
-        ),
+        Some("disabled") if isolated_run => ("action.unavailable", "Updates unavailable", "check.isolated", ISOLATED_HINT, None),
+        Some("disabled") => ("action.download", "Download Brocode", "check.download", DOWNLOAD_HINT, Some("download")),
         Some(_) => ("action.checkNow", "Check now", "check.description", "Manually check for updates and install if available", Some("check")),
     };
     let notes_on = release_notes_enabled();

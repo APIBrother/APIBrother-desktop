@@ -555,13 +555,10 @@ fn view_state(view: &View, snapshot: &Snapshot) -> StateView {
 
 /// Checks for updates now and passes the resulting [`StateView`] to `done`.
 pub fn check_with(s: &dyn UpdaterHost, done: impl FnOnce(Option<StateView>) + 'static) {
+    // No service yet or ever (a second copy still waiting for the profile): answer `disabled`, never
+    // a failed check. `disabled_view` says why, so the caller opens the download page meanwhile.
     let Some(service) = s.updater().service_ref() else {
-        let view = if is_suppressed() {
-            disabled_view()
-        } else {
-            StateView { phase: "error", version: None, progress: None, error: Some(NO_UPDATER.into()) }
-        };
-        done(Some(view));
+        done(Some(disabled_view()));
         return;
     };
     let ticket = service.borrow_mut().check();
