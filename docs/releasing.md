@@ -79,13 +79,18 @@ On a fully active day the schedule can build 24 OS/architecture combinations, up
 
 ## Browser engine
 
-The desktop starts without CEF and downloads the embedded browser engine on first use from `https://anoma.ly/release/opencode-rune/browser-engine/stable.json` (app `opencode-rune`, artifact `browser-engine`, channel `stable`). All six desktop targets ship an engine: `windows-x64`, `windows-arm64`, `macos-arm64`, `macos-x64`, `linux-x64`, and `linux-arm64`.
+The desktop ships no browser engine and no source to download one from: release builds are
+compiled with `crates/browser-pane/src/source.rs` `DEV_SOURCE` and `DEV_TRUST` empty, so the pane
+reports the browser isn't published, fetches nothing, and starts no engine an earlier build left
+on disk (`scripts/guardrails/engine-source.mjs` holds both empty). A build that publishes an
+engine of its own sets `OPENCODE_BROWSER_ENGINE_SOURCE` and `OPENCODE_BROWSER_ENGINE_TRUST` when
+it is compiled; nothing upstream is fetched or trusted.
 
-### Trust defaults (`crates/browser-pane/src/source.rs`)
+### Trust rules (`crates/browser-pane/src/source.rs`)
 
-- **Windows (`windows-x64`, `windows-arm64`) release builds:** `publisher:Anomaly Innovations, Inc https://anoma.ly/` — verifies the Authenticode signature of every `.exe` and `.dll` in the archive against `features/updater/src/windows.rs` (`EXPECTED_PUBLISHER`). Windows debug builds keep the local stand-in (`http://127.0.0.1:47981/index.json`, `local`).
-- **macOS (`macos-arm64`, `macos-x64`):** `publisher:5NZ4Q7NXJ4` — verifies `OpenCode Browser Engine.app` with `codesign --verify --deep --strict` against Developer ID team `5NZ4Q7NXJ4`.
-- **Linux (`linux-x64`, `linux-arm64`):** defaults to the index URL with an empty trust rule; the release workflow passes `OPENCODE_BROWSER_ENGINE_TRUST=sha256:<hex>` at build time for each architecture. A Linux build without it fails closed at startup as `Fault::NotPublished` (no download, no Retry button, and no local `browser_*` MCP tools).
+- **Release builds (all targets):** `DEV_SOURCE` and `DEV_TRUST` are `""` — `Fault::NotPublished`, no request, no download, no pane.
+- **Windows debug builds:** `http://127.0.0.1:47981/index.json` with `local` — the engine `bun apps/browser-engine/scripts/serve.ts` serves.
+- **A build with its own engine:** `publisher:<name>` (Windows: the Authenticode subject every `.exe` and `.dll` in the archive carries; macOS: the Developer ID team), `sha256:<hex>` for unsigned Linux archives, or `local` for a loopback or `file:` source.
 
 ### Versioning and installed-app updates
 
