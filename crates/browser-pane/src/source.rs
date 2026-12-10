@@ -1,5 +1,7 @@
-//! Where a new engine comes from and which engines this build accepts: the two inputs a release
+//! Where a new engine comes from and which engines this build accepts: the two inputs a build
 //! sets, [`SOURCE`] and [`TRUST`], and the release this platform picks from the source's index.
+//! A release build sets neither until Brocode publishes an engine of its own: it then offers no
+//! browser pane, never fetches one, and starts no engine an earlier build left on disk.
 //!
 //! The index has the release service's manifest shape (`apps/browser-engine/scripts/
 //! package-windows.ps1` writes one): `release.version`, and per platform
@@ -31,9 +33,6 @@ pub const TRUST: &str = match option_env!("OPENCODE_BROWSER_ENGINE_TRUST") {
     None => DEV_TRUST,
 };
 
-#[cfg(any(all(windows, not(debug_assertions)), target_os = "macos", all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64"))))]
-const RELEASE_SOURCE: &str = "https://anoma.ly/release/brocode/browser-engine/stable.json";
-
 /// Windows, a debug build: `bun apps/browser-engine/scripts/serve.ts` serves a local package here.
 /// Not 47963, which published builds up to `b22a2521` read: a development engine served for a test
 /// must never be one an installed app on the same computer could take.
@@ -44,27 +43,27 @@ const RELEASE_SOURCE: &str = "https://anoma.ly/release/brocode/browser-engine/st
 const DEV_SOURCE: &str = "http://127.0.0.1:47981/index.json";
 #[cfg(all(windows, debug_assertions))]
 const DEV_TRUST: &str = "local";
-/// Windows release builds verify every `.exe` and `.dll` in the engine archive against the app's
-/// Authenticode signer (`features/updater/src/windows.rs` `EXPECTED_PUBLISHER`).
+/// A release build ships no engine source until Brocode publishes an engine of its own: the pane
+/// says the browser isn't published, and an engine an earlier build installed is not accepted.
+/// A build that pins its own engine sets `OPENCODE_BROWSER_ENGINE_SOURCE` and
+/// `OPENCODE_BROWSER_ENGINE_TRUST` when it is compiled.
 #[cfg(all(windows, not(debug_assertions)))]
-const DEV_SOURCE: &str = RELEASE_SOURCE;
+const DEV_SOURCE: &str = "";
 #[cfg(all(windows, not(debug_assertions)))]
-const DEV_TRUST: &str = "publisher:Anomaly Innovations, Inc https://anoma.ly/";
-/// macOS (arm64 and x64) verifies the engine bundle against the Developer ID team (`SEER_TEAM_ID`).
+const DEV_TRUST: &str = "";
 #[cfg(target_os = "macos")]
-const DEV_SOURCE: &str = RELEASE_SOURCE;
+const DEV_SOURCE: &str = "";
 #[cfg(target_os = "macos")]
-const DEV_TRUST: &str = "publisher:5NZ4Q7NXJ4";
-/// Linux x86_64 archives are unsigned; the release workflow pins `OPENCODE_BROWSER_ENGINE_TRUST`
-/// to `sha256:<hex>` at build time, and a build without it fails closed as `Fault::NotPublished`.
+const DEV_TRUST: &str = "";
+/// Linux archives are unsigned; a build that publishes an engine pins its archive with
+/// `OPENCODE_BROWSER_ENGINE_TRUST=sha256:<hex>` at build time. Without one it fails closed as
+/// `Fault::NotPublished`.
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-const DEV_SOURCE: &str = RELEASE_SOURCE;
+const DEV_SOURCE: &str = "";
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 const DEV_TRUST: &str = "";
-/// Linux aarch64 archives are unsigned; the release workflow pins `OPENCODE_BROWSER_ENGINE_TRUST`
-/// to `sha256:<hex>` at build time, and a build without it fails closed as `Fault::NotPublished`.
 #[cfg(all(target_os = "linux", target_arch = "aarch64"))]
-const DEV_SOURCE: &str = RELEASE_SOURCE;
+const DEV_SOURCE: &str = "";
 #[cfg(all(target_os = "linux", target_arch = "aarch64"))]
 const DEV_TRUST: &str = "";
 /// Targets without a published engine.
@@ -120,7 +119,8 @@ fn inputs() -> (String, String) {
 }
 
 /// Whether this build has both a source and a trust rule to download an engine (else the pane
-/// says the browser isn't available). A platform no engine is built for (`TARGET`
+/// says the browser isn't available). The two are set together: a trust rule with no source is
+/// inert, and a release build sets neither. A platform no engine is built for (`TARGET`
 /// "unsupported") has none.
 pub(crate) fn configured() -> bool {
     let (source, trust) = inputs();
@@ -132,9 +132,12 @@ pub(crate) fn local() -> bool {
     is_local(inputs().0.trim())
 }
 
-/// Whether this build has a valid trust rule for an installed engine.
+/// Whether this build has a valid trust rule for an installed engine: none without a source, since
+/// a release build ships no engine source and a trust rule left over from a build that could
+/// download must not accept that build's engine.
 pub(crate) fn has_trust() -> bool {
-    TARGET != "unsupported" && parse_trust(&inputs().1).is_some()
+    let (source, trust) = inputs();
+    TARGET != "unsupported" && !source.trim().is_empty() && parse_trust(&trust).is_some()
 }
 
 /// Reads the index and picks this platform's release: one the build accepts (its engine
@@ -188,8 +191,14 @@ pub(crate) fn marker(trust: &Trust, sha256: &str) -> String {
 /// installed. A development build (rule `local`) starts what it finds. An install without a
 /// record came from a build before records: on macOS every such build pinned the published
 /// archive's hash, elsewhere it was the loopback stand-in, which a release build never trusts.
+/// With no engine source nothing starts: a release build must not run an engine an earlier build
+/// downloaded, whatever trust rule the build was compiled with.
 pub(crate) fn accepts_install(version_dir: &std::path::Path) -> bool {
-    let Some(trust) = parse_trust(&inputs().1) else { return false };
+    let (source, rule) = inputs();
+    let Some(trust) = parse_trust(&rule) else { return false };
+    if source.trim().is_empty() {
+        return false;
+    }
     let marker = std::fs::read_to_string(version_dir.join(crate::installer::TRUST_MARKER)).ok();
     match (marker.as_deref().map(str::trim), &trust) {
         (_, Trust::Local) => true,

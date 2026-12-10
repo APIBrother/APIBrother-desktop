@@ -212,12 +212,11 @@ jobs:
         run: echo "digest-${{ matrix.arch }}=${{ steps.upload.outputs.digest }}" >> "$GITHUB_OUTPUT"
 
   build-linux:
-    needs: [plan, credentials, build-engine-linux]
+    needs: [plan, credentials]
     if: >-
       ${{ !cancelled()
       && needs.plan.outputs.build-desktop == 'true'
-      && needs.credentials.result == 'success'
-      && (needs.plan.outputs.build-engine != 'true' || needs.build-engine-linux.result == 'success') }}
+      && needs.credentials.result == 'success' }}
     strategy:
       matrix:
         include:
@@ -231,8 +230,6 @@ jobs:
     outputs:
       digest-x64: ${{ steps.digest.outputs.digest-x64 }}
       digest-arm64: ${{ steps.digest.outputs.digest-arm64 }}
-      linux-x64-engine-sha256: ${{ steps.engine-trust.outputs.linux-x64-engine-sha256 }}
-      linux-arm64-engine-sha256: ${{ steps.engine-trust.outputs.linux-arm64-engine-sha256 }}
     steps:
       - *build-checkout
       - name: Install native build and packaging dependencies
@@ -259,18 +256,8 @@ jobs:
         with:
           path: ~/.cache/seer/ghostty-vt/zig-*-${{ steps.zig.outputs.version }}
           key: zig-${{ runner.os }}-${{ runner.arch }}-${{ steps.zig.outputs.version }}
-      - id: engine-trust
-        name: Resolve Linux ${{ matrix.arch }} browser engine sha256 pin
-        env:
-          PINNED_SHA256: ${{ needs.plan.outputs.build-engine == 'true' && needs.build-engine-linux.outputs[format('sha256-{0}', matrix.arch)] || needs.plan.outputs[format('linux-{0}-sha256', matrix.arch)] }}
-        run: |
-          [[ "$PINNED_SHA256" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::Invalid Linux ${{ matrix.arch }} browser engine sha256 '$PINNED_SHA256'." >&2; exit 1; }
-          echo "linux-${{ matrix.arch }}-engine-sha256=$PINNED_SHA256" >> "$GITHUB_OUTPUT"
       - name: Build and package desktop
-        env:
-          LINUX_ENGINE_SHA256: ${{ steps.engine-trust.outputs[format('linux-{0}-engine-sha256', matrix.arch)] }}
         run: |
-          export OPENCODE_BROWSER_ENGINE_TRUST="sha256:$LINUX_ENGINE_SHA256"
           apps/desktop/scripts/set-crate-version.sh "$PWD" "$OPENCODE_RUNE_VERSION"
           cargo build --locked -p opencode-desktop --profile release-quick
           bash apps/desktop/scripts/package-linux.sh target/release-quick/opencode-desktop "$RUNNER_TEMP/linux"
@@ -682,9 +669,14 @@ jobs:
   # across windows-x64, windows-arm64, macos-arm64, macos-x64, linux-x64, linux-arm64
   # (or on check/engine dispatch).
 
+  # ---- Browser engine: disabled in this fork --------------------------------
+  # The app configures no engine source, and this fork publishes no engine, so these jobs build,
+  # sign, verify and publish nothing. They are kept for a future engine of our own; `if: false`
+  # keeps a workflow edit from turning one back on by accident.
+
   build-engine-windows:
     needs: [plan, credentials]
-    if: ${{ needs.plan.outputs.build-engine == 'true' }}
+    if: false
     strategy:
       fail-fast: false
       matrix:
@@ -739,7 +731,7 @@ jobs:
 
   build-engine-macos:
     needs: [plan, credentials]
-    if: ${{ needs.plan.outputs.build-engine == 'true' }}
+    if: false
     strategy:
       fail-fast: false
       matrix:
@@ -774,7 +766,7 @@ jobs:
 
   build-engine-linux:
     needs: [plan, credentials]
-    if: ${{ needs.plan.outputs.build-engine == 'true' }}
+    if: false
     strategy:
       fail-fast: false
       matrix:
@@ -1098,15 +1090,7 @@ jobs:
 
   publish-engine:
     needs: [plan, build-engine-linux, sign-engine-macos, verify-engine-macos, sign-engine-windows, verify-engine-windows]
-    if: >-
-      ${{ !cancelled()
-      && needs.plan.outputs.build-engine == 'true'
-      && needs.plan.outputs.channel != 'check'
-      && needs.build-engine-linux.result == 'success'
-      && needs.sign-engine-macos.result == 'success'
-      && needs.verify-engine-macos.result == 'success'
-      && needs.sign-engine-windows.result == 'success'
-      && needs.verify-engine-windows.result == 'success' }}
+    if: false
     concurrency:
       group: opencode-rune-browser-engine-publish
       cancel-in-progress: false
@@ -1194,18 +1178,13 @@ jobs:
             echo '### Browser Engine Manifest'; echo '```json'; cat "$RUNNER_TEMP/engine-manifest.json"; echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
-  # ---- Gate: verify live browser-engine index before publishing desktop ------
-  # No environment, secrets, or id-token; checks /.github/release/ gate script against hardcoded
-  # stable.json and asserts source.rs names the same URL.
+  # ---- Gate: no engine source before publishing desktop ----------------------
+  # No environment, secrets, or id-token; checks source.rs configures no browser engine source
+  # or trust rule, so the published app cannot fetch or run another vendor's engine.
 
   verify-engine-published:
     needs: [plan, build-engine-linux, publish-engine, build-linux]
-    if: >-
-      ${{ !cancelled()
-      && needs.plan.outputs.channel == 'dev'
-      && needs.plan.outputs.build-desktop == 'true'
-      && needs.build-linux.result == 'success'
-      && (needs.plan.outputs.build-engine != 'true' || needs.publish-engine.result == 'success') }}
+    if: false
     runs-on: blacksmith-2vcpu-ubuntu-2404
     timeout-minutes: 10
     steps:
@@ -1217,7 +1196,7 @@ jobs:
             /crates/browser-pane/src/source.rs
           sparse-checkout-cone-mode: false
           persist-credentials: false
-      - name: Verify live browser engine index and Linux pins
+      - name: Verify browser engine source is empty
         env:
           ENGINE_RELEASE_VERSION: ${{ needs.plan.outputs.engine-release-version }}
           EXPECTED_LINUX_X64_SHA256: ${{ needs.plan.outputs.build-engine == 'true' && needs.build-engine-linux.outputs.sha256-x64 || needs.plan.outputs.linux-x64-sha256 }}
@@ -1251,12 +1230,11 @@ jobs:
 
   # ---- Publish desktop: release environment; OIDC only -----------------------
   # A channel has one current release, and publishing replaces it whole (targets included), so
-  # all six builds go out in one request after the package, signing, and engine checks pass.
+  # all six builds go out in one request after the package and signing checks pass.
 
   publish-desktop:
-    needs: [plan, build-linux, sign-macos, verify-macos, verify-windows, sign-windows-setup, verify-engine-published]
-    # Explicit results: when the engine is already published, publish-engine is skipped, and the
-    # implicit success() would skip this job too because a skipped job is among its ancestors.
+    needs: [plan, build-linux, sign-macos, verify-macos, verify-windows, sign-windows-setup]
+    # Explicit results: a skipped job among the needs would otherwise skip this one too.
     if: >-
       ${{ !cancelled()
       && needs.plan.outputs.channel == 'dev'
@@ -1265,8 +1243,7 @@ jobs:
       && needs.sign-macos.result == 'success'
       && needs.verify-macos.result == 'success'
       && needs.verify-windows.result == 'success'
-      && needs.sign-windows-setup.result == 'success'
-      && needs.verify-engine-published.result == 'success' }}
+      && needs.sign-windows-setup.result == 'success' }}
     runs-on: blacksmith-2vcpu-ubuntu-2404
     environment: release
     permissions:
@@ -1336,15 +1313,12 @@ jobs:
   github:
     name: Tag and GitHub release
     environment: release
-    needs: [plan, build-linux, publish-desktop, sign-macos, verify-macos, sign-windows-setup, verify-windows, build-engine-linux, verify-engine-macos, verify-engine-windows]
+    needs: [plan, build-linux, publish-desktop, sign-macos, verify-macos, sign-windows-setup, verify-windows]
     if: >-
       ${{ !cancelled() && (
         (needs.plan.outputs.channel == 'dev' && needs.publish-desktop.result == 'success')
         || (needs.plan.outputs.channel == 'check' && needs.verify-windows.result == 'success'
-            && needs.verify-macos.result == 'success' && needs.build-linux.result == 'success'
-            && needs.build-engine-linux.result == 'success'
-            && needs.verify-engine-macos.result == 'success'
-            && needs.verify-engine-windows.result == 'success')) }}
+            && needs.verify-macos.result == 'success' && needs.build-linux.result == 'success')) }}
     runs-on: blacksmith-2vcpu-ubuntu-2404
     timeout-minutes: 20
     permissions:
