@@ -1,9 +1,13 @@
-"""Build ../icon.icns from art-512.png: the full-bleed art placed on Apple's macOS icon grid
-(body = 824/1024 of the canvas, centred, soft drop shadow beneath). Run: uv run --with pillow --with numpy --with scipy python build.py
+"""Build ../icon.icns and ../icon.ico from art-512.png.
+art-512.png is the dark-scheme logo-icon.svg rendered full-bleed at 512px:
+  rsvg-convert -w 512 -h 512 ../../../dist/press/logo-icon.svg -o art-512.png
+(logo-icon.svg from platform repo origin/dev dist/press/; white outer/#121215 inner/white detail)
 
-../icon.ico (Windows: the exe, Start menu, taskbar and Explorer icon) is the full-bleed art at every size the shell
-asks for, BMP below 256 px and PNG at 256: magick art-512.png -define icon:auto-resize=256,128,96,64,48,40,32,24,20,16 ../icon.ico"""
-import os, subprocess, tempfile
+ICNS: full-bleed art on Apple macOS icon grid (body = 824/1024, centred, soft drop shadow).
+ICO:  Windows exe/Start/taskbar/Explorer icon — every entry PNG-compressed (Vista+), which is what
+      keeps the file under 50 KB; Windows 7-era tools that expect BMP payloads are not supported.
+Run: uv run --with pillow --with numpy --with scipy python build.py"""
+import os, shutil, struct, subprocess, tempfile
 import numpy as np
 from PIL import Image
 from scipy import ndimage as ndi
@@ -26,12 +30,42 @@ def render(s):
     return out
 
 
+# ICNS
 slots = {"16x16": 16, "16x16@2x": 32, "32x32": 32, "32x32@2x": 64, "128x128": 128, "128x128@2x": 256,
          "256x256": 256, "256x256@2x": 512, "512x512": 512, "512x512@2x": 1024}
-with tempfile.TemporaryDirectory() as t:
-    d = os.path.join(t, "icon.iconset")
-    os.mkdir(d)
-    for name, s in slots.items():
-        render(s).save(os.path.join(d, f"icon_{name}.png"))
-    subprocess.run(["iconutil", "-c", "icns", d, "-o", os.path.join(HERE, "..", "icon.icns")], check=True)
+iconutil = shutil.which("iconutil")
+if iconutil:
+    with tempfile.TemporaryDirectory() as t:
+        d = os.path.join(t, "icon.iconset")
+        os.mkdir(d)
+        for name, s in slots.items():
+            render(s).save(os.path.join(d, f"icon_{name}.png"))
+        subprocess.run([iconutil, "-c", "icns", d, "-o", os.path.join(HERE, "..", "icon.icns")], check=True)
+else:
+    print("iconutil not found (macOS only): icon.icns not rewritten, icon-1024.png is what CI builds it from")
+
+# ICO: every entry PNG-compressed
+from io import BytesIO
+
+entries = []
+for size in (256, 128, 96, 64, 48, 40, 32, 24, 20, 16):
+    buf = BytesIO()
+    render(size).save(buf, "PNG", compress_level=9)
+    entries.append((size, buf.getvalue()))
+
+# Write ICO
+ico_path = os.path.join(HERE, "..", "icon.ico")
+with open(ico_path, "wb") as f:
+    f.write(struct.pack("<HHH", 0, 1, len(entries)))  # reserved, type=1(icon), count
+    offset = 6 + len(entries) * 16
+    dir_entries = b""
+    for size, payload in entries:
+        w = size if size < 256 else 0
+        h = size if size < 256 else 0
+        dir_entries += struct.pack("<BBBBHHII", w, h, 0, 0, 1, 32, len(payload), offset)
+        offset += len(payload)
+    f.write(dir_entries)
+    for _, payload in entries:
+        f.write(payload)
+
 render(1024).save(os.path.join(HERE, "icon-1024.png"))
