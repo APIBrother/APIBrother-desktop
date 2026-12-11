@@ -1,11 +1,12 @@
 """Build ../icon.icns and ../icon.ico from art-512.png.
-art-512.png is the dark-scheme logo-icon.svg rendered full-bleed at 512px:
-  rsvg-convert -w 512 -h 512 ../../../dist/press/logo-icon.svg -o art-512.png
-(logo-icon.svg from platform repo origin/dev dist/press/; white outer/#121215 inner/white detail)
+art-512.png is the dark-scheme logo-icon.svg rendered to 512x512 (stretched to fill):
+  rsvg-convert -w 512 -h 512 logo-icon.svg -o art-512.png
+(logo-icon.svg committed in this dir; sha256 matches platform origin/dev dist/press/logo-icon.svg;
+ white outer/#121215 inner/white detail)
 
 ICNS: full-bleed art on Apple macOS icon grid (body = 824/1024, centred, soft drop shadow).
-ICO:  Windows exe/Start/taskbar/Explorer icon — every entry PNG-compressed (Vista+), which is what
-      keeps the file under 50 KB; Windows 7-era tools that expect BMP payloads are not supported.
+ICO:  Windows exe/Start/taskbar/Explorer icon — every entry PNG-compressed (Vista+), full-bleed
+      source (no macOS grid/shadow), ~47 KB.
 Run: uv run --with pillow --with numpy --with scipy python build.py"""
 import os, shutil, struct, subprocess, tempfile
 import numpy as np
@@ -18,6 +19,7 @@ BODY = 824 / 1024
 
 
 def render(s):
+    """macOS ICNS/1024 render: logo on macOS grid with shadow."""
     body = round(s * BODY)
     art = ART.resize((body, body), Image.LANCZOS)
     out = Image.new("RGBA", (s, s), (0, 0, 0, 0))
@@ -28,6 +30,11 @@ def render(s):
     out.putalpha(Image.fromarray((sh * 255 + 0.5).astype(np.uint8)))
     out.alpha_composite(art, (off, off))
     return out
+
+
+def render_ico(s):
+    """Windows ICO render: full-bleed logo, no grid/shadow."""
+    return ART.resize((s, s), Image.LANCZOS)
 
 
 # ICNS
@@ -44,13 +51,13 @@ if iconutil:
 else:
     print("iconutil not found (macOS only): icon.icns not rewritten, icon-1024.png is what CI builds it from")
 
-# ICO: every entry PNG-compressed
+# ICO: every entry PNG-compressed, full-bleed
 from io import BytesIO
 
 entries = []
 for size in (256, 128, 96, 64, 48, 40, 32, 24, 20, 16):
     buf = BytesIO()
-    render(size).save(buf, "PNG", compress_level=9)
+    render_ico(size).save(buf, "PNG", compress_level=9)
     entries.append((size, buf.getvalue()))
 
 # Write ICO
