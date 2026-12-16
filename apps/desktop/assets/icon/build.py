@@ -4,37 +4,48 @@ art-512.png is the dark-scheme logo-icon.svg rendered to 512x512 (stretched to f
 (logo-icon.svg committed in this dir; sha256 matches platform origin/dev dist/press/logo-icon.svg;
  white outer/#121215 inner/white detail)
 
-ICNS: full-bleed art on Apple macOS icon grid (body = 824/1024, centred, soft drop shadow).
-ICO:  Windows exe/Start/taskbar/Explorer icon — every entry PNG-compressed (Vista+), full-bleed
-      source (no macOS grid/shadow), ~47 KB.
+ICNS: outlined mascot on the macOS icon grid (body = 824/1024, centred, soft drop shadow).
+ICO:  Windows exe/Start/taskbar/Explorer icon with a blue outline and no drop shadow.
 Run: uv run --with pillow --with numpy --with scipy python build.py"""
 import os, shutil, struct, subprocess, tempfile
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageFilter
 from scipy import ndimage as ndi
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ART = Image.open(os.path.join(HERE, "art-512.png")).convert("RGBA")
 BODY = 824 / 1024
+OUTLINE = (133, 172, 255, 255)  # API Brother Midnight primary, #85ACFF
+
+
+def outlined(size, body, stroke):
+    """Draw the mascot over an expanded alpha mask, keeping its white details."""
+    art = ART.resize((body, body), Image.LANCZOS)
+    mascot = Image.new("RGBA", (size, size))
+    offset = (size - body) // 2
+    mascot.paste(art, (offset, offset))
+    edge = Image.new("RGBA", mascot.size, OUTLINE)
+    edge.putalpha(mascot.getchannel("A").filter(ImageFilter.MaxFilter(2 * stroke + 1)))
+    return Image.alpha_composite(edge, mascot)
 
 
 def render(s):
     """macOS ICNS/1024 render: logo on macOS grid with shadow."""
-    body = round(s * BODY)
-    art = ART.resize((body, body), Image.LANCZOS)
+    stroke = max(1, round(s * 0.025))
+    icon = outlined(s, round(s * BODY) - 2 * stroke, stroke)
     out = Image.new("RGBA", (s, s), (0, 0, 0, 0))
-    off = (s - body) // 2
-    a = np.zeros((s, s))
-    a[off:off + body, off:off + body] = np.asarray(art)[..., 3] / 255
+    a = np.asarray(icon.getchannel("A")) / 255
     sh = ndi.gaussian_filter(ndi.shift(a, (12 * s / 1024, 0), order=1), 12 * s / 1024) * 0.35
     out.putalpha(Image.fromarray((sh * 255 + 0.5).astype(np.uint8)))
-    out.alpha_composite(art, (off, off))
+    out.alpha_composite(icon)
     return out
 
 
 def render_ico(s):
-    """Windows ICO render: full-bleed logo, no grid/shadow."""
-    return ART.resize((s, s), Image.LANCZOS)
+    """Windows ICO render with enough padding to keep the outline inside the frame."""
+    stroke = max(1, round(s * 0.036))
+    padding = max(1, round(s * 0.018))
+    return outlined(s, s - 2 * (stroke + padding), stroke)
 
 
 # ICNS
@@ -49,9 +60,11 @@ if iconutil:
             render(s).save(os.path.join(d, f"icon_{name}.png"))
         subprocess.run([iconutil, "-c", "icns", d, "-o", os.path.join(HERE, "..", "icon.icns")], check=True)
 else:
-    print("iconutil not found (macOS only): icon.icns not rewritten, icon-1024.png is what CI builds it from")
+    # Pillow can package the macOS icon on Windows and Linux too.
+    smaller = [render(s) for s in sorted(set(slots.values())) if s < 1024]
+    render(1024).save(os.path.join(HERE, "..", "icon.icns"), append_images=smaller)
 
-# ICO: every entry PNG-compressed, full-bleed
+# ICO: every entry PNG-compressed
 from io import BytesIO
 
 entries = []
