@@ -125,7 +125,7 @@ pub(crate) fn home(s: &App, p: &Pal, [panel_w, panel_h]: [f32; 2], window: [f32;
         .bar(session_view::scroller::Bar::Styled(bar))
         .build::<App>(p, viewport, col().key("home-content").w_full().items_center().child(grid))
         .grow(1.0);
-    let mut page = col().key("home-page").grow(1.0).w_full().h_full();
+    let mut page = col().key("home-page").child(crate::egg::gpu::matrix(crate::egg::gpu::PROJECTS)).grow(1.0).w_full().h_full();
     if tier == Tier::Narrow && !project_scope {
         // `relative z-40 -mb-3 shrink-0 px-3 pt-3`.
         // Stacks over the Home scroller only, not over the shell's drawer scrim.
@@ -163,7 +163,7 @@ fn sessions_column(s: &App, p: &Pal, selected: Option<&model::Project>, tier: Ti
         .w_full()
         .pt(24.0)
         .pb(if tier == Tier::Narrow { 4.0 } else { 12.0 })
-        .fill(p.bg_base)
+        .fill(p.bg_base.alpha(0.44))
         .sticky_top(0.0);
     header = header.child(search::field(s, p, selected, width, window_h, tier == Tier::Narrow, scoped));
     if !groups.is_empty() && can_create {

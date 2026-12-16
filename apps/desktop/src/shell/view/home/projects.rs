@@ -66,9 +66,21 @@ pub(super) fn column(s: &App, p: &Pal, selected: Option<&model::Project>, wide: 
         .child(text("⠐⠒⠊⠢⠤").font(HOME_MED).color(p.accent))
         .child(text("Brocode").font(rune::TextStyle::new(19.0, 640.0)).color(p.text));
     let panel = col().key("home-projects").w(PROJECTS_W).gap(6.0)
-        .child(brand).child(header).child(rows);
+        .child(brand).child(header).child(rows).children(dashboard(s, p));
     let panel = if page_h > 32.0 { panel.h(page_h - 32.0).self_start() } else { panel };
     panel.mt(32.0).sticky_top(32.0).child(utility(p, true).mt(16.0).mb(32.0))
+}
+
+pub(super) fn dashboard(s: &App, p: &Pal) -> Option<El> {
+    let brand = crate::connect::catalog::integration_of(s, None, "brocode")?;
+    if !brand.connections.iter().any(|c| c.status.is_none()) {
+        return None;
+    }
+    Some(row().key("home-dashboard").role("link").label_static("API Brother dashboard")
+        .h(30.0).px(6.0).gap(8.0).center_y().radius(6.0).focus_inset(p)
+        .hover(p.layer1).press(p.pressed)
+        .child(text("API Brother dashboard ↗").font(HOME).color(p.accent))
+        .on_press_tx(|_: &mut App, tx: &mut Tx| { crate::open_in::open_external(tx, "https://apibrother.com/dashboard"); }))
 }
 
 /// `HomeUtilityNav`: Automations, Settings and Help. Under the projects (`lg:flex-col lg:pr-3`, full-width

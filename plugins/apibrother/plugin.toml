@@ -1,0 +1,5 @@
+id = "apibrother"
+name = "API Brother"
+version = "1.0.0"
+contract = "1.0"
+description = "Brocode workspace colors"

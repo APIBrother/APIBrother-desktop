@@ -66,7 +66,6 @@ local STAT_VALUE = table.freeze({
 } :: UiTextProps)
 local STAT_LINE = table.freeze({ w = "full", gap = 16 } :: UiBoxProps)
 local STATS = table.freeze({ key = "context-stats", w = "full", gap = 16 } :: UiBoxProps)
-local CURRENCY = table.freeze({ style = "currency" } :: NumberFormat)
 local HEADING = table.freeze({ size = 13, weight = "regular" :: FontWeight, lineHeight = 19.5, color = "text-weak" } :: UiTextProps)
 local CONTENT = table.freeze({ key = "session-usage-content", w = "full", pl = 24, pr = 32, pt = 16, pb = 40, gap = 40 } :: UiBoxProps)
 local TAB = table.freeze({ key = "context-tab", w = "full", h = "full", pt = 8 } :: UiBoxProps)
@@ -215,28 +214,6 @@ local function stats(env: Env, session: Session?, sid: string, raws: { Raw }?, w
     local function stat(name: string, value: string): ui.Node
         return ui.col(STAT, { ui.text(I18n:T(name), STAT_NAME), ui.text(value, STAT_VALUE) })
     end
-    -- `tab.tsx`: omit Total Cost when no session is selected, or when spend is zero on Brocode Go.
-    local costProvider: string? = if session and session.modelId and session.modelId ~= ""
-        then session.providerId
-        else session and session.usageProviderId
-    local costValue: string? = nil
-    if sid ~= "" then
-        local spent = if session then session.cost else 0
-        if spent == 0 and costProvider == nil and raws then
-            for i = #raws, 1, -1 do
-                if raws[i].kind == "assistant" then
-                    local modelJson = json.member(raws[i].text, "model")
-                    if modelJson then
-                        costProvider = json.string(json.member(modelJson, "providerID"))
-                    end
-                    break
-                end
-            end
-        end
-        if not (spent == 0 and costProvider == "opencode-go") then
-            costValue = I18n:Number(spent, CURRENCY)
-        end
-    end
     local cells: { ui.Node } = {
         stat("stats.session", title),
         stat("stats.messages", count(nil)),
@@ -255,9 +232,6 @@ local function stats(env: Env, session: Session?, sid: string, raws: { Raw }?, w
         stat("stats.userMessages", count("user")),
         stat("stats.assistantMessages", count("assistant")),
     }
-    if costValue then
-        table.insert(cells, stat("stats.totalCost", costValue))
-    end
     table.insert(cells, stat("stats.sessionCreated", time(session and session.created)))
     table.insert(cells, stat("stats.lastActivity", time(session and session.usageCreated)))
     local lines: { ui.Node } = table.create(if wide then math.ceil(#cells / 2) else #cells)
