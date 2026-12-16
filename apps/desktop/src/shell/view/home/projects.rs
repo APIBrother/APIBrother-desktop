@@ -4,6 +4,21 @@ use crate::popup::{self, Item, Menu};
 use opencode_kit::servers::ServerKey;
 use opencode_i18n::t;
 
+thread_local! {
+    static BROCODE_MARK: rune::Pixels = {
+        let art = image::load_from_memory_with_format(
+            include_bytes!("../../../../assets/icon/art-512.png"),
+            image::ImageFormat::Png,
+        )
+        .expect("embedded Brocode logo is a valid PNG")
+        .resize_exact(96, 96, image::imageops::FilterType::Lanczos3)
+        .into_rgba8();
+        let pixels = rune::Pixels::new();
+        pixels.set(art.width(), art.height(), art.into_raw());
+        pixels
+    };
+}
+
 // ---------------------------------------------------------------------------------------------
 // Home's projects (`home/projects/view.tsx`, `view.css`, `menu.tsx`): the column beside the
 // sessions, its rows with their hover actions and menu, and Settings and Help under them; on a
@@ -62,8 +77,9 @@ pub(super) fn column(s: &App, p: &Pal, selected: Option<&model::Project>, wide: 
     // `overflow-y-auto` box's bar (`view.tsx:227`).
     let viewport = col().w_full().shrink().min_h(0.0).scroll_fade(rune::ScrollFade::strength(16.0).linear().full_at(0.01));
     let rows = session_view::scroller::scroller("home-projects-scroll").build::<App>(p, viewport, rows);
+    let mark = BROCODE_MARK.with(|pixels| el().size(24.0, 24.0).pixels(pixels));
     let brand = row().h(46.0).pl(6.0).gap(8.0).center_y()
-        .child(text("⠐⠒⠊⠢⠤").font(HOME_MED).color(p.accent))
+        .child(mark)
         .child(text("Brocode").font(rune::TextStyle::new(19.0, 640.0)).color(p.text));
     let panel = col().key("home-projects").w(PROJECTS_W).gap(6.0)
         .child(brand).child(header).child(rows).children(dashboard(s, p));
