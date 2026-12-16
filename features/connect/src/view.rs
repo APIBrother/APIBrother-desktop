@@ -61,6 +61,7 @@ pub fn groups(host: &dyn ConnectHost) -> Vec<(&'static str, Vec<Row>)> {
             disabled: i.connect_methods().is_empty() && i.accounts().is_empty(),
         })
         .collect();
+    let (brand, rows): (Vec<Row>, Vec<Row>) = rows.into_iter().partition(|r| r.id == "brocode");
     let connected = |r: &Row| r.account.is_some();
     let (mut connected_rows, rest): (Vec<Row>, Vec<Row>) = rows.into_iter().partition(connected);
     connected_rows.sort_by(|a, b| rune::text::compare_names(&a.name, &b.name));
@@ -68,6 +69,7 @@ pub fn groups(host: &dyn ConnectHost) -> Vec<(&'static str, Vec<Row>)> {
     popular.sort_by_key(|r| POPULAR.iter().position(|p| *p == r.id));
     services.sort_by(|a, b| rune::text::compare_names(&a.name, &b.name));
     [
+        ("API Brother", brand),
         (opencode_i18n::t!("dialog.provider.connected"), connected_rows),
         (opencode_i18n::t!("dialog.provider.group.popular"), popular),
         (opencode_i18n::t!("dialog.provider.group.services"), services),

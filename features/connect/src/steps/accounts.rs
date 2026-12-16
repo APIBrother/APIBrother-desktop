@@ -105,6 +105,7 @@ pub(super) fn view<H: ConnectHost + 'static>(s: &H, p: &Pal) -> El {
     let mut list: Vec<Connection> = catalog::integration_of(s, crate::connect_dir(s), &id)
         .map(|i| i.accounts().into_iter().cloned().collect())
         .unwrap_or_default();
+    let dashboard = id == "brocode" && list.iter().any(|a| a.status.is_none());
     list.sort_by(|a, b| rune::text::compare_names(&a.label, &b.label).then(a.id.cmp(&b.id)));
     let mut rows = col()
         .key("provider-accounts")
@@ -218,13 +219,21 @@ pub(super) fn view<H: ConnectHost + 'static>(s: &H, p: &Pal) -> El {
         .child(el().size(16.0, 16.0).center().child(icon(&ic::PLUS, 16.0).color(p.icon_muted)))
         .child(text(opencode_i18n::t!("dialog.provider.accounts.add")).font(BODY).color(p.muted));
     add = if can_add { add.on_press_tx(|s: &mut H, tx: &mut Tx| add_account(s, tx)) } else { add.opacity(0.5) };
-    col()
+    let panel = col()
         .key("connect-accounts")
         .w_full()
         .gap(2.0)
         .child(el().h(0.5).mt(4.0).mb(6.0).mx(-6.0).fill(p.border_muted))
         .child(rows)
-        .child(add)
+        .child(add);
+    if !dashboard {
+        return panel;
+    }
+    panel.child(
+        ui::button("API Brother dashboard ↗", ButtonVariant::Ghost)
+            .on_press_tx(|s: &mut H, tx: &mut Tx| open_url(s, "https://apibrother.com/dashboard", tx))
+            .build(kit(p)),
+    )
 }
 
 fn account_menu<H: ConnectHost + 'static>(p: &Pal, id: &str) -> El {

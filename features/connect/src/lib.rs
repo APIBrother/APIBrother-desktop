@@ -423,7 +423,7 @@ pub fn maybe_brand_prompt(host: &mut dyn ConnectHost, tx: &mut Tx) {
         .methods
         .iter()
         .any(|m| matches!(m.kind, opencode_kit::integration::MethodKind::Key | opencode_kit::integration::MethodKind::Env));
-    if !brand.connections.is_empty() || !can_key {
+    if !can_key || list.iter().any(|i| !i.connections.is_empty() && i.connections.iter().any(|c| c.credential && c.status.is_none())) {
         host.connect_mut().brand_prompted = true;
         return;
     }
@@ -431,8 +431,8 @@ pub fn maybe_brand_prompt(host: &mut dyn ConnectHost, tx: &mut Tx) {
         return;
     }
     host.connect_mut().brand_prompted = true;
-    eprintln!("brocode: no API Brother key on the server; opening the connect prompt");
-    open(host, Some("brocode"), false, tx);
+    // Start at the provider list so users can choose another service immediately.
+    open(host, None, false, tx);
 }
 
 /// Opens the dialog on its list, or on `provider`'s sign-in. From Settings it signs in at the
