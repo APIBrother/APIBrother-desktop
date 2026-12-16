@@ -219,7 +219,7 @@ function indicator.label(env: Env, view: View, props: PanelTabLabelProps): ui.No
     local percent = if session then indicator.usage(env, session).percent or 0 else 0
     return view:Memo("tab-label", `{percent}:{themeKey(env)}`, function()
         return ui.row({ gap = 8, align = "center" }, {
-            meter(percent, 36),
+            meter(percent, 16),
             ui.text(
                 env.I18n:T("tab.title"),
                 { size = 13, weight = "regular", lineHeight = 16, tracking = -0.04, tabular = true, color = "text-muted", noWrap = true }

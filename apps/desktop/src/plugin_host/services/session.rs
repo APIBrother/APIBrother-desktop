@@ -30,6 +30,43 @@ fn sessions(lua: &Lua, vmx: &Rc<Vmx>, t: &Table) -> mlua::Result<()> {
         cx::read(Dep::Session(id.clone()));
         with_app("Sessions:Get", |app| session_value(lua, app, &id))
     })?;
+    // Only the open Context panel needs history. Read the same window as the
+    // header, without decoding another copy of the transcript on the UI thread.
+    method(lua, t, "UsageHistory", |lua, id: String| {
+        cx::read(Dep::Session(id.clone()));
+        with_app("Sessions:UsageHistory", |app| {
+            use opencode_kit::model::{CompactionStatus, Message};
+            let list = lua.create_table()?;
+            let Some(info) = app.session(&id) else { return Ok(list) };
+            let Some(t) = rune::Tracked::untracked(&app.transcripts).get(&id) else { return Ok(list) };
+            let Some(last) = session_view::usage::last_with_usage_at(t, info.revert.as_deref(), |m| app.holds(&id, m)) else {
+                return Ok(list);
+            };
+            let mut steps = Vec::new();
+            for message in t.messages[..=last].iter().rev() {
+                match message {
+                    Message::Compaction(c) if c.status == CompactionStatus::Completed && app.holds(&id, &c.id) => break,
+                    Message::Assistant(a) if app.holds(&id, &a.id) => {
+                        if let Some(k) = &a.tokens {
+                            steps.push(k);
+                            if steps.len() == 128 { break; }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            for k in steps.into_iter().rev() {
+                list.raw_push(record(lua, 5, |u| {
+                    u.num(c"input", k.input as f64);
+                    u.num(c"output", k.output as f64);
+                    u.num(c"reasoning", k.reasoning as f64);
+                    u.num(c"cacheRead", k.cache_read as f64);
+                    u.num(c"cacheWrite", k.cache_write as f64);
+                })?)?;
+            }
+            Ok(list)
+        })
+    })?;
     let window = vmx.half.kind == crate::plugin_host::plugin::Kind::Window;
     method(lua, t, "Routed", move |lua, ()| {
         cx::read(Dep::Routed);
