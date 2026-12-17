@@ -334,7 +334,7 @@ fn ensure_service(mode: ConnectMode, disposed: &AtomicBool) -> Result<HttpBase, 
         // 0x0c0c = 3084 (background-service.ts:67): fixed port prevents two isolated servers
         // from booting against the same database.
         command.push("--hostname".into());
-        command.push("0.0.0.0".into());
+        command.push("127.0.0.1".into());
         command.push("--port".into());
         command.push(0x0c0c_u16.to_string());
     }

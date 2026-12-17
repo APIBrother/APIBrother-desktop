@@ -5730,6 +5730,8 @@ export type McpCallContext = {
 
 --- The sessions the app holds. Both halves: `ctx:GetService("Sessions")`.
 export type SessionsService = {
+    --- Up to 128 reported steps in the active context, oldest first.
+    UsageHistory: (self: SessionsService, sessionId: string) -> { SessionUsage },
     --- A session by id.
     Get: (self: SessionsService, sessionId: string) -> Session?,
     --- The session this window shows. Always nil in the app half.

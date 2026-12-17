@@ -6,6 +6,7 @@
 
 local ui = require("@opencode/ui")
 local json = require("./json")
+local analytics = require("./analytics")
 
 local tab = {}
 
@@ -16,6 +17,7 @@ export type Export = { kind: "idle" } | { kind: "exporting", sessionId: string }
 type Raw = { text: string, id: string, kind: string, created: number? }
 
 export type State = {
+    mode: string?,
     -- Raw message rows shown open, by message id.
     open: { [string]: boolean },
     -- Moves each time a row opens or shuts, for the tab's memo version.
@@ -66,9 +68,8 @@ local STAT_VALUE = table.freeze({
 } :: UiTextProps)
 local STAT_LINE = table.freeze({ w = "full", gap = 16 } :: UiBoxProps)
 local STATS = table.freeze({ key = "context-stats", w = "full", gap = 16 } :: UiBoxProps)
-local CURRENCY = table.freeze({ style = "currency" } :: NumberFormat)
 local HEADING = table.freeze({ size = 13, weight = "regular" :: FontWeight, lineHeight = 19.5, color = "text-weak" } :: UiTextProps)
-local CONTENT = table.freeze({ key = "session-usage-content", w = "full", pl = 24, pr = 32, pt = 16, pb = 40, gap = 40 } :: UiBoxProps)
+local CONTENT = table.freeze({ key = "session-usage-content", w = "full", px = 16, pt = 12, pb = 40, gap = 22 } :: UiBoxProps)
 local TAB = table.freeze({ key = "context-tab", w = "full", h = "full", pt = 8 } :: UiBoxProps)
 local TAB_MOBILE = table.freeze({ key = "context-tab", w = "full", h = "full", pt = 0 } :: UiBoxProps)
 local SCROLL = table.freeze({ key = "context-scroll", w = "full", grow = 1, minH = 0, scrollY = true } :: UiBoxProps)
@@ -215,28 +216,6 @@ local function stats(env: Env, session: Session?, sid: string, raws: { Raw }?, w
     local function stat(name: string, value: string): ui.Node
         return ui.col(STAT, { ui.text(I18n:T(name), STAT_NAME), ui.text(value, STAT_VALUE) })
     end
-    -- `tab.tsx`: omit Total Cost when no session is selected, or when spend is zero on Brocode Go.
-    local costProvider: string? = if session and session.modelId and session.modelId ~= ""
-        then session.providerId
-        else session and session.usageProviderId
-    local costValue: string? = nil
-    if sid ~= "" then
-        local spent = if session then session.cost else 0
-        if spent == 0 and costProvider == nil and raws then
-            for i = #raws, 1, -1 do
-                if raws[i].kind == "assistant" then
-                    local modelJson = json.member(raws[i].text, "model")
-                    if modelJson then
-                        costProvider = json.string(json.member(modelJson, "providerID"))
-                    end
-                    break
-                end
-            end
-        end
-        if not (spent == 0 and costProvider == "opencode-go") then
-            costValue = I18n:Number(spent, CURRENCY)
-        end
-    end
     local cells: { ui.Node } = {
         stat("stats.session", title),
         stat("stats.messages", count(nil)),
@@ -255,9 +234,6 @@ local function stats(env: Env, session: Session?, sid: string, raws: { Raw }?, w
         stat("stats.userMessages", count("user")),
         stat("stats.assistantMessages", count("assistant")),
     }
-    if costValue then
-        table.insert(cells, stat("stats.totalCost", costValue))
-    end
     table.insert(cells, stat("stats.sessionCreated", time(session and session.created)))
     table.insert(cells, stat("stats.lastActivity", time(session and session.usageCreated)))
     local lines: { ui.Node } = table.create(if wide then math.ceil(#cells / 2) else #cells)
@@ -362,10 +338,19 @@ local function rawMessages(
         ui.icon("download", EXPORT_ICON),
         ui.text(words, EXPORT_TEXT),
     })
+    local expanded = env.state.open["list-" .. sid] == true
     local head = ui.row(RAW_HEAD, {
-        ui.text(env.I18n:T("rawMessages.title"), HEADING),
+        ui.row(EXPORT, {
+            key = "context-raw-toggle", label = env.I18n:T("rawMessages.title"),
+            onPress = view:Handler(function()
+                env.state.open["list-" .. sid] = not expanded
+                env.state.toggles += 1
+                env.refresh()
+            end),
+        }, { ui.text(if expanded then "−" else "+", HEADING), ui.text(env.I18n:T("rawMessages.title"), HEADING) }),
         export,
     })
+    if not expanded then return head end
     local open = env.state.open
     -- Each row's own version: whether it shows its JSON. The list's moves with the messages and
     -- the look, so opening one row rebuilds that row alone.
@@ -540,12 +525,26 @@ function tab.panel(env: Env, view: View, props: PanelProps): ui.Node?
         -- The figures move only with the session and its messages: a rebuild for a raw message
         -- opening or an export reuses them.
         local figures = `{session and session.version}:{generation}:{wide}:{look}`
-        local content = ui.col(CONTENT, {
+        local children: {ui.Node} = {}
+        if session then
+            local limit = if session.usageProviderId and session.usageModelId
+                then env.Models:Get(session.usageProviderId, session.usageModelId).contextLimit else nil
+            local mode = env.state.mode or "Total"
+            table.insert(children, view:Memo(`analytics-{sid}`, `{figures}:{mode}:{props.width}:{limit}`, function()
+                local history = if env.Sessions.UsageHistory then env.Sessions:UsageHistory(sid) else {}
+                return analytics.render(view, session, history, props.width - 40, limit, mode, function(nextMode)
+                    env.state.mode = nextMode
+                    env.state.toggles += 1
+                    env.refresh()
+                end, env.I18n)
+            end))
+        end
+        table.insert(children, rawMessages(env, view, sid, raws or {}, generation, exporting, look))
+        table.insert(children,
             view:Memo(`stats-{sid}`, figures, function()
                 return stats(env, session, sid, raws, wide)
-            end),
-            rawMessages(env, view, sid, raws or {}, generation, exporting, look),
-        })
+            end))
+        local content = ui.col(CONTENT, children)
         -- The side region's tab sits 8 under the strip; a narrow window's view has no strip.
         return ui.col(if props.placement == "mobile" then TAB_MOBILE else TAB, {
             ui.col(SCROLL, { content }),

@@ -69,6 +69,13 @@ rune_register::slice!(pub(crate) SCENE_LIST: Scene);
 
 rune_register::register!(SCENE_LIST: Scene = [
     ("home", |_| {}),
+    ("context", |s| {
+        open_scene(s);
+        s.finish_stream();
+        *s.kernel.slots.get_mut(&crate::panels::SIDE) = Default::default();
+        let Some(sid) = s.active_session_id().map(str::to_owned) else { return };
+        s.show_side_tab(&sid, &crate::panels::tabs::panel_key("context", "main"), None);
+    }),
     ("session", |s| {
         open_scene(s);
         s.finish_stream();

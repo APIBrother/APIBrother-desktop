@@ -1,8 +1,5 @@
 --!strict
--- `SessionContextUsage` (indicator.tsx): the session header's button (its context ring, its token
--- count and, when anything costs, its spend), which opens the Context tab; in a narrow header
--- only the ring, which opens the usage menu; and the ring that leads the tab's title.
-
+-- Session token count and model context utilization.
 local ui = require("@opencode/ui")
 
 local indicator = {}
@@ -12,8 +9,6 @@ export type Usage = {
     total: number,
     -- That as a share of its model's context window, when the catalog gives the window.
     percent: number?,
-    cost: number,
-    showCost: boolean,
 }
 
 export type Env = {
@@ -35,45 +30,23 @@ function indicator.usage(env: Env, s: Session): Usage
             percent = math.round(total / limit * 100)
         end
     end
-    -- Spend anywhere in the family shows the cost, even on a free model; an unknown model too,
-    -- except Brocode Go at zero spend (`indicator.tsx`).
-    local provider, model = s.providerId, s.modelId
-    if model == nil or model == "" then
-        provider, model = s.usageProviderId, s.usageModelId
-    end
-    local showCost = s.cost > 0
-    if not showCost then
-        if provider == "opencode-go" then
-            showCost = false
-        elseif model == nil or model == "" then
-            showCost = true
-        else
-            local info = env.Models:Get(provider or "", model)
-            showCost = info.modelName == nil or info.paid == true
-        end
-    end
-    return { total = total, percent = percent, cost = s.cost, showCost = showCost }
+    return { total = total, percent = percent }
 end
 
--- The ring at `percent`: Desktop's ProgressCircle, the header's look or the tab's.
-local function ring(percent: number, indicatorLook: boolean): ui.Node
-    if indicatorLook then
-        return ui.progressCircle({
-            appearance = "indicator",
-            size = 16,
-            strokeWidth = 2,
-            percentage = percent,
-            overlay = "surface-press",
-        })
+local function meter(percent: number?, width: number): ui.Node
+    local value = math.clamp(percent or 0, 0, 100)
+    local fill: { ui.Node } = {}
+    if value > 0 then
+        table.insert(fill, ui.box({ w = math.max(1, width * value / 100), h = 4, radius = 2, fill = "text-interactive" }))
     end
-    return ui.progressCircle({ appearance = "compact", size = 16, percentage = percent })
+    return ui.row({ w = width, h = 4, radius = 2, fill = "border-weak" }, fill)
 end
 
 local function themeKey(env: Env): string
     return `{env.Theme:Current().id}:{env.Theme:IsDark()}`
 end
 
--- The `session.header` slot: the usage button, or in a narrow header the ring alone.
+-- The `session.header` slot: the usage button, or in a narrow header the bar alone.
 function indicator.header(env: Env, view: View, props: SlotProps): ui.Node?
     local sid = props.sessionId or ""
     local session = env.Sessions:Get(sid)
@@ -83,7 +56,7 @@ function indicator.header(env: Env, view: View, props: SlotProps): ui.Node?
     local usage = indicator.usage(env, session)
     local open = env.Popover:IsOpen("usage")
     local compact = props.compact == true
-    local version = `{usage.total}:{usage.percent}:{usage.cost}:{usage.showCost}:{compact}:{open}:{themeKey(env)}`
+    local version = `{usage.total}:{usage.percent}:{compact}:{open}:{themeKey(env)}`
     return view:Memo(`header-{sid}`, version, function()
         local function button(label: string, children: { ui.Node }, onPress: ui.Handler, pressed: boolean): ui.Node
             return ui.row({
@@ -103,14 +76,14 @@ function indicator.header(env: Env, view: View, props: SlotProps): ui.Node?
                 onPress = onPress,
             }, children)
         end
-        local circle = ring(usage.percent or 0, false)
+        local bar = meter(usage.percent, if compact then 26 else 52)
         if compact then
             local label = env.I18n:T("usage.view")
             -- The memo keys its root, so the button's own key sits a level down.
             return ui.row({}, {
                 button(
                     label,
-                    { circle },
+                    { bar },
                     view:Handler(function()
                         env.Popover:Toggle({
                             id = "usage",
@@ -139,24 +112,9 @@ function indicator.header(env: Env, view: View, props: SlotProps): ui.Node?
             })
         end
         local children: { ui.Node } = {
-            circle,
+            bar,
             figure(`ctx-{sid}`, env.I18n:Number(usage.total, { notation = "compact" }), usage.total),
         }
-        if usage.showCost then
-            table.insert(
-                children,
-                ui.box({ w = 6, center = true }, {
-                    ui.text(
-                        "\u{b7}",
-                        { size = 13, weight = "regular", lineHeight = 20, tracking = -0.04, color = "text-faint" }
-                    ),
-                })
-            )
-            table.insert(
-                children,
-                figure(`cost-{sid}`, env.I18n:Number(usage.cost, { style = "currency" }), math.round(usage.cost * 100))
-            )
-        end
         local label = env.I18n:T("usage.toggle")
         return ui.row({}, {
             button(
@@ -171,7 +129,7 @@ function indicator.header(env: Env, view: View, props: SlotProps): ui.Node?
     end)
 end
 
--- The narrow header's usage menu: tokens, cost, context share, then View context usage.
+-- The narrow header's usage menu: tokens, context share, then View context usage.
 function indicator.menu(env: Env, view: View, _props: PopoverProps): ui.Node?
     local session = env.Sessions:Routed()
     if session == nil then
@@ -208,9 +166,6 @@ function indicator.menu(env: Env, view: View, _props: PopoverProps): ui.Node?
         })
     end
     local rows: { ui.Node } = { line(env.I18n:T("usage.tokens"), env.I18n:Number(usage.total)) }
-    if usage.showCost then
-        table.insert(rows, line(env.I18n:T("usage.cost"), env.I18n:Number(usage.cost, { style = "currency" })))
-    end
     table.insert(
         rows,
         line(env.I18n:T("usage.usage"), `{usage.percent or 0}%`)
@@ -264,7 +219,7 @@ function indicator.label(env: Env, view: View, props: PanelTabLabelProps): ui.No
     local percent = if session then indicator.usage(env, session).percent or 0 else 0
     return view:Memo("tab-label", `{percent}:{themeKey(env)}`, function()
         return ui.row({ gap = 8, align = "center" }, {
-            ring(percent, true),
+            meter(percent, 16),
             ui.text(
                 env.I18n:T("tab.title"),
                 { size = 13, weight = "regular", lineHeight = 16, tracking = -0.04, tabular = true, color = "text-muted", noWrap = true }

@@ -93,6 +93,44 @@ struct ShapeOut {
 fn shape_vs(@builtin(vertex_index) vi: u32, i: ShapeIn) -> ShapeOut {
     let corner = vec2<f32>(f32(vi & 1u), f32((vi >> 1u) & 1u));
     var o: ShapeOut;
+    // The matrix uses the existing clipped shape pass and an immutable grid.
+    if (i.t.z == 9.0) {
+        let u = i.bounds.x;
+        let v = i.bounds.y;
+        let side = i.bounds.z;
+        let chat = i.bounds.w > 0.5;
+        let t = slot.flags.y;
+        let scale = i.size.x;
+        let size = slot.dest.zw / scale;
+        let a = u * select(6.2, 7.0, chat) + t + side * 2.7;
+        let turn = sin(a * 0.87 - t * 0.32);
+        let crest = sin(a) * 0.62 + cos(u * 10.0 - t * 0.62 + side) * 0.38;
+        let twist = a + v * 3.5 + 0.52 * sin(9.0 * u - t * 1.1 + v * 2.0);
+        let z = 0.5 + 0.5 * cos(twist - t * 0.38);
+        let axis = u * select(size.x, size.y, chat) + v * (24.0 + 30.0 * turn) + 11.0 * sin(twist);
+        let fold = 0.38 * sin(twist) + v * (0.8 + 0.42 * turn) + 0.24 * crest + 0.15 * sin(13.0 * u - t * 0.9 - v * 3.0);
+        let breadth = min(size.x * 0.29, max(140.0, (size.x - 720.0) * 0.52));
+        let inset = breadth * (0.42 + 0.69 * fold);
+        var point = select(vec2<f32>(axis, 105.0 + 109.0 * fold), vec2<f32>(mix(inset, size.x - inset, side), axis), chat);
+        let delta = (slot.dest.xy - slot.flags.zw) / scale + point;
+        let lift = exp(-dot(delta,delta)/28000.0);
+        point += (delta * 0.2 - vec2<f32>(0.0,15.0)) * lift;
+        let edge = min(point.x,size.x-point.x);
+        let fade = min(1.0,min(u,1.0-u)*10.0) * clamp(min(edge/34.0,min(point.y/48.0,(size.y-point.y)/60.0)),0.0,1.0);
+        let mask = select(smoothstep(0.18,0.60,point.x/max(size.x,1.0)) * (1.0-smoothstep(105.0,215.0,point.y)),0.52*pow(max(0.0,1.0-edge/max(1.0,breadth)),1.65),chat);
+        let gleam = 0.5 + 0.5 * cos(10.0*u - 1.65*t + v*4.0 + side);
+        let light = 1.26*fade*mask*(0.19+0.64*z+0.36*lift)*(0.47+0.53*gleam)*(0.14+0.86*cos(v*3.09));
+        let radius = scale * (0.76+0.41*z)*(2.4+2.25*z+0.9*gleam+lift*1.5);
+        let center = slot.dest.xy + point * scale;
+        o.pos = ndc(center+(corner*2.0-1.0)*radius);
+        o.m = vec4<f32>(1.0,0.0,0.0,1.0);
+        o.t = vec4<f32>(center,9.0,0.0);
+        o.size = vec4<f32>(radius);
+        let blue = mix(vec3<f32>(0.26,0.37,1.0),vec3<f32>(0.78,0.94,1.0),z*gleam);
+        o.color = vec4<f32>(mix(blue,vec3<f32>(0.62,0.48,1.0),smoothstep(0.19,0.42,v)),min(1.0,light));
+        o.color2 = vec4<f32>(0.0);
+        return o;
+    }
     o.pos = ndc(mix(i.bounds.xy, i.bounds.zw, corner));
     o.m = i.m;
     o.t = i.t;
@@ -204,7 +242,11 @@ fn shape_fs(i: ShapeOut) -> @location(0) vec4<f32> {
     let kind = u32(i.t.z + 0.5);
     let half = i.size.xy;
     var col = vec4<f32>(0.0);
-    if (kind == RECT) {
+    if (kind == 9u) {
+        let r = length(local)/half.x;
+        let alpha = i.color.a * (0.83*(1.0-smoothstep(0.21,0.41,r))+0.17*(1.0-smoothstep(0.28,1.0,r)));
+        col = vec4<f32>(i.color.rgb*alpha,alpha);
+    } else if (kind == RECT) {
         col = i.color * box_cover(local, half);
     } else if (kind == SHIMMER) {
         // The mask's highlight: clear at color2.x, whole at color2.y, clear again at color2.z.

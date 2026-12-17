@@ -15,7 +15,7 @@ pub(crate) use projects::home_projects_popover;
 
 // ---------------------------------------------------------------------------------------------
 // Home (`home/route.tsx`): projects (`home/projects/view.tsx`) beside recent sessions by day
-// (`home/sessions/view.tsx`), in a centred `max-w-[1056px]` grid that scrolls as one.
+// (`home/sessions/view.tsx`), in a centred `max-w-[1344px]` grid that scrolls as one.
 
 /// Tailwind's `lg` and `md` breakpoints, on the window's width as Desktop's media queries are.
 const LG: f32 = 1024.0;
@@ -29,7 +29,7 @@ enum Tier {
     /// 768 to 1023: the projects column has no room beside the sessions, so the picker is in
     /// the search field (`route.tsx` `tablet`); Settings and Help along the foot.
     Medium,
-    /// 1024 and up: `grid-cols-[256px_minmax(0,720px)]`, Settings and Help under the projects.
+    /// 1024 and up: `grid-cols-[224px_minmax(0,1052px)]`, Settings and Help under the projects.
     Wide,
 }
 
@@ -45,11 +45,11 @@ impl Tier {
     }
 
     /// The sticky search header's height plus the list's top padding, where the group headers
-    /// stick and the New session button sits (`top-[68px] md:top-[108px]`).
+    /// stick and the New session button sits (`top-[68px] md:top-[84px]`).
     fn header_top(self) -> f32 {
         match self {
             Tier::Narrow => 68.0,
-            Tier::Medium | Tier::Wide => 108.0,
+            Tier::Medium | Tier::Wide => 84.0,
         }
     }
 }
@@ -70,7 +70,7 @@ pub(super) fn picked(s: &mut App, tx: &mut Tx) {
     }
 }
 
-/// `max-w-[1056px]`, and the 256 pt projects column 32 from the sessions (`lg:gap-8`): the
+/// `max-w-[1344px]`, and the 224 pt projects column 20 from the sessions (`lg:gap-8`): the
 /// columns Settings' sidebar and content line up with (opencode#65998).
 /// Home's labels: Desktop's rows, headings and project list leave letter-spacing normal (13 px at
 /// 440 or 530), where its controls take -0.04 (`UI`), on Desktop's 24 px line: a 16 pt line centred
@@ -78,12 +78,12 @@ pub(super) fn picked(s: &mut App, tx: &mut Tx) {
 const HOME: rune::TextStyle = rune::TextStyle::new(13.0, 440.0).lh(24.0);
 const HOME_MED: rune::TextStyle = rune::TextStyle::new(13.0, 530.0).lh(24.0);
 
-const GRID_MAX: f32 = 1056.0;
+const GRID_MAX: f32 = 1344.0;
 /// Consolidated navigation's single-column width (`max-w-[768px]`).
 const SCOPED_MAX: f32 = 768.0;
-const PROJECTS_W: f32 = 256.0;
-const GRID_GAP: f32 = 32.0;
-const SESSIONS_MAX: f32 = 720.0;
+const PROJECTS_W: f32 = 224.0;
+const GRID_GAP: f32 = 20.0;
+const SESSIONS_MAX: f32 = 1052.0;
 
 /// Home in the panel `panel` big, in a window `window` big (zeros when unknown: a story).
 pub(crate) fn home(s: &App, p: &Pal, [panel_w, panel_h]: [f32; 2], window: [f32; 2]) -> El {
@@ -125,7 +125,7 @@ pub(crate) fn home(s: &App, p: &Pal, [panel_w, panel_h]: [f32; 2], window: [f32;
         .bar(session_view::scroller::Bar::Styled(bar))
         .build::<App>(p, viewport, col().key("home-content").w_full().items_center().child(grid))
         .grow(1.0);
-    let mut page = col().key("home-page").grow(1.0).w_full().h_full();
+    let mut page = col().key("home-page").child(crate::egg::gpu::matrix(crate::egg::gpu::PROJECTS)).grow(1.0).w_full().h_full();
     if tier == Tier::Narrow && !project_scope {
         // `relative z-40 -mb-3 shrink-0 px-3 pt-3`.
         // Stacks over the Home scroller only, not over the shell's drawer scrim.
@@ -157,17 +157,17 @@ fn sessions_column(s: &App, p: &Pal, selected: Option<&model::Project>, tier: Ti
     // Each row: `ps-3 pe-3`, the 16 pt avatar and `gap-1.5` before its labels.
     let labels_w = (width - 12.0 - 12.0 - 16.0 - ROW_GAP).max(0.0);
 
-    // `sticky top-0 bg-base pb-1 pt-6 md:pb-3 md:pt-12`.
+    // `sticky top-0 bg-base pb-1 pt-6 md:pb-3 md:pt-6`.
     let mut header = col()
         .key("home-sessions-header")
         .w_full()
-        .pt(if tier == Tier::Narrow { 24.0 } else { 48.0 })
+        .pt(24.0)
         .pb(if tier == Tier::Narrow { 4.0 } else { 12.0 })
-        .fill(p.bg_base)
+        .fill(p.bg_base.alpha(0.44))
         .sticky_top(0.0);
     header = header.child(search::field(s, p, selected, width, window_h, tier == Tier::Narrow, scoped));
     if !groups.is_empty() && can_create {
-        // `absolute right-0 top-[108px] z-20`: on the first group's line, staying while the list
+        // `absolute right-0 top-[84px] z-20`: on the first group's line, staying while the list
         // scrolls, under the search's results (`z-30`), and after the search in Tab order, as in
         // Desktop's DOM. `right-0` is physical, so it stays on the right right to left as well.
         // Pinned to the line's end, which mirrors: Desktop's `right-0` stays physical in a right-to-left
@@ -202,7 +202,7 @@ fn sessions_column(s: &App, p: &Pal, selected: Option<&model::Project>, tier: Ti
             .fill(p.bg_base)
             .sticky_top(tier.header_top())
             .stuck_fade(16.0, 16.0)
-            .child(text(title).font(HOME).color(p.muted));
+            .child(text(title).font(HOME_MED).color(p.accent));
         if n == 0 {
             // Only the first header carries `.home-session-group-header::before` and `::after`
             // (`packages/app/src/home/sessions/view.tsx` `elevated={index === 0}`,
@@ -214,7 +214,7 @@ fn sessions_column(s: &App, p: &Pal, selected: Option<&model::Project>, tier: Ti
         }
         // `gap-px pt-2 md:pt-4`, `mb-6` but the last. Rows are the list's own children, so one
         // that changes day glides to its new group rather than leaving one and entering another.
-        list = list.child(head).child(el().key(format!("pad-{title}")).w_full().h(if tier == Tier::Narrow { 8.0 } else { 16.0 }));
+        list = list.child(head).child(el().key(format!("pad-{title}")).w_full().h(6.0));
         for ses in &group.rows {
             list = list.child(row_of(ses).mb(1.0));
         }
@@ -223,7 +223,7 @@ fn sessions_column(s: &App, p: &Pal, selected: Option<&model::Project>, tier: Ti
             list = list.child(fold::view(p, title, f, open, folded, tier).mb(1.0));
         }
         if n + 1 < count {
-            list = list.child(el().key(format!("end-{title}")).w_full().h(23.0));
+            list = list.child(el().key(format!("end-{title}")).w_full().h(12.0));
         }
     }
     let filtering = s.settings.navigation_prototype() && !s.search.text.trim().is_empty();
@@ -280,12 +280,13 @@ fn new_session_button(p: &Pal) -> El {
         .gap(6.0)
         .center_y()
         .radius(6.0)
-        .hover(p.hover)
+        .fill(p.layer2)
+        .hover(p.layer3)
         .press(p.pressed)
         .on_press_tx(|s: &mut App, tx: &mut Tx| s.new_session(tx))
-        .child(icon(&ic::EDIT, 16.0).color(p.icon_muted))
+        .child(icon(&ic::EDIT, 16.0).color(p.accent))
         // A `button-v2`: figures at one width (`button.css:21`).
-        .child(text(t!("command.session.new")).font(UI_MED.features("\"tnum\"")).color(p.muted))
+        .child(text(t!("command.session.new")).font(UI_MED.features("\"tnum\"")).color(p.text))
 }
 
 /// `HomeSessionsEmpty`: centred 52 below the list's top, 16 apart: the title, the line under it
@@ -350,7 +351,7 @@ fn unavailable(p: &Pal, title: &str, description: Option<String>, retry: bool) -
 /// rows show it), the bars as wide as Desktop's.
 fn placeholder_rows(p: &Pal, tier: Tier, show_project: bool) -> El {
     const WIDTHS: [f32; 6] = [56.0, 38.0, 66.0, 46.0, 30.0, 52.0];
-    let mut rows = col().key("home-session-skeleton").w_full().pt(if tier == Tier::Narrow { 4.0 } else { 12.0 }).pr(12.0).child(el().h(28.0)).child(el().h(if tier == Tier::Narrow { 8.0 } else { 16.0 }));
+    let mut rows = col().key("home-session-skeleton").w_full().pt(if tier == Tier::Narrow { 4.0 } else { 12.0 }).pr(12.0).child(el().h(28.0)).child(el().h(6.0));
     for (i, width) in WIDTHS.iter().enumerate() {
         let bar = row().key("bar").grow(1.0).shrink().min_w(0.0).child(el().w_frac(width / 100.0).h(8.0).radius(4.0).fill(p.layer2));
         rows = rows.child(
@@ -527,9 +528,13 @@ impl Parts {
         // Stacked on a narrow window, the two labels take 16 pt lines (`view.css`'s mobile rule).
         let (title_font, project_font) = if stacked { (HOME_MED.lh(16.0), HOME.lh(16.0)) } else { (HOME_MED, HOME) };
         let title = text(title_of(ses)).font(title_font).color(p.text).truncate().shrink().min_w(0.0).dir(rune::Direction::Auto);
-        // The room after the title grows; the name keeps to its start, beside the title, whichever way it
-        // reads (a left-to-right name in a right-to-left row would otherwise sit at the row's far end).
-        let project_el = show_project.then(|| row().key("project-room").grow(1.0).shrink().min_w(0.0).child(text(name.clone()).key("project-name").font(project_font).color(p.muted).truncate().shrink().min_w(0.0).dir(rune::Direction::Auto)));
+        // Keep project names in a consistent column while preserving the stacked phone layout.
+        let project_el = show_project.then(|| {
+            let room = row().key("project-room").grow(1.0).shrink().min_w(0.0);
+            let room = if stacked { room } else { room.child(spacer()) };
+            room.child(text(name.clone()).key("project-name").font(project_font).color(p.muted)
+                .truncate().shrink().min_w(0.0).dir(rune::Direction::Auto))
+        });
         if stacked && show_project {
             // Official centres its 32 pt labels in the 48 pt row (`items-center`): 8 above them.
             let labels = col().key("labels").grow(1.0).shrink().min_w(0.0).self_start().mt(8.0).child(title).children(project_el.clone());

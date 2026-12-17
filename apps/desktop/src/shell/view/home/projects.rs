@@ -4,6 +4,21 @@ use crate::popup::{self, Item, Menu};
 use opencode_kit::servers::ServerKey;
 use opencode_i18n::t;
 
+thread_local! {
+    static BROCODE_MARK: rune::Pixels = {
+        let art = image::load_from_memory_with_format(
+            include_bytes!("../../../../assets/icon/art-512.png"),
+            image::ImageFormat::Png,
+        )
+        .expect("embedded Brocode logo is a valid PNG")
+        .resize_exact(96, 96, image::imageops::FilterType::Lanczos3)
+        .into_rgba8();
+        let pixels = rune::Pixels::new();
+        pixels.set(art.width(), art.height(), art.into_raw());
+        pixels
+    };
+}
+
 // ---------------------------------------------------------------------------------------------
 // Home's projects (`home/projects/view.tsx`, `view.css`, `menu.tsx`): the column beside the
 // sessions, its rows with their hover actions and menu, and Settings and Help under them; on a
@@ -28,7 +43,7 @@ pub(super) fn column(s: &App, p: &Pal, selected: Option<&model::Project>, wide: 
     let failed = s.kernel.slots.get(&crate::projects::HOME_STATE).servers.iter().any(|v| v.key == *server && v.failed());
     // `h-7 pl-1.5 pr-3`: Projects in muted 530, and, with one server, the large ghost-muted
     // folder-add button (disabled while it's down).
-    let mut header = row().key("home-projects-header").w_full().h(28.0).pl(6.0).pr(12.0).center_y().child(text(t!("home.projects")).font(HOME_MED).color(p.muted)).child(spacer());
+    let mut header = row().key("home-projects-header").w_full().h(28.0).pl(6.0).pr(12.0).center_y().child(text(t!("home.projects")).font(HOME_MED).color(p.accent)).child(spacer());
     if s.kernel.slots.get(&crate::projects::HOME_STATE).servers.len() <= 1 {
         let add = el().key("home-add-project").role("button").label_static(t!("home.project.add")).help(t!("home.project.add")).size(28.0, 28.0).radius(6.0).focus_inset(p).center();
         let add = if failed { add.opacity(0.5).disabled(true).hit().cursor(rune::Cursor::NotAllowed) } else { add.hover(p.hover).press(p.pressed).on_press_tx(|s: &mut App, tx: &mut Tx| add_project(s, tx)) };
@@ -55,17 +70,33 @@ pub(super) fn column(s: &App, p: &Pal, selected: Option<&model::Project>, wide: 
         }
     }
     if !wide {
-        return col().key("home-projects").w_full().mt(10.0).gap(16.0).child(header).child(rows);
+        return col().key("home-projects").w_full().mt(10.0).gap(6.0).child(header).child(rows);
     }
     // `home-projects-viewport`: the rows scroll in what the column leaves them, their edges
     // masked 16 pt while rows hide past them (`index.css:353-376`), with a plain
     // `overflow-y-auto` box's bar (`view.tsx:227`).
     let viewport = col().w_full().shrink().min_h(0.0).scroll_fade(rune::ScrollFade::strength(16.0).linear().full_at(0.01));
     let rows = session_view::scroller::scroller("home-projects-scroll").build::<App>(p, viewport, rows);
-    let c = col().key("home-projects").w(PROJECTS_W).gap(16.0).child(header).child(rows);
-    let c = if page_h > 56.0 { c.h(page_h - 56.0).self_start() } else { c };
-    // `HomeUtilityNav` `mb-8 mt-4`, after the panel's `gap-4`.
-    c.mt(56.0).pt(52.0).sticky_top(56.0).child(utility(p, true).mt(16.0).mb(32.0))
+    let mark = BROCODE_MARK.with(|pixels| el().size(24.0, 24.0).pixels(pixels));
+    let brand = row().h(46.0).pl(6.0).gap(8.0).center_y()
+        .child(mark)
+        .child(text("Brocode").font(rune::TextStyle::new(19.0, 640.0)).color(p.text));
+    let panel = col().key("home-projects").w(PROJECTS_W).gap(6.0)
+        .child(brand).child(header).child(rows).children(dashboard(s, p));
+    let panel = if page_h > 32.0 { panel.h(page_h - 32.0).self_start() } else { panel };
+    panel.mt(32.0).sticky_top(32.0).child(utility(p, true).mt(16.0).mb(32.0))
+}
+
+pub(super) fn dashboard(s: &App, p: &Pal) -> Option<El> {
+    let brand = crate::connect::catalog::integration_of(s, None, "brocode")?;
+    if !brand.connections.iter().any(|c| c.status.is_none()) {
+        return None;
+    }
+    Some(row().key("home-dashboard").role("link").label_static("API Brother dashboard")
+        .h(30.0).px(6.0).gap(8.0).center_y().radius(6.0).focus_inset(p)
+        .hover(p.layer1).press(p.pressed)
+        .child(text("API Brother dashboard ↗").font(HOME).color(p.accent))
+        .on_press_tx(|_: &mut App, tx: &mut Tx| { crate::open_in::open_external(tx, "https://apibrother.com/dashboard"); }))
 }
 
 /// `HomeUtilityNav`: Automations, Settings and Help. Under the projects (`lg:flex-col lg:pr-3`, full-width
@@ -130,7 +161,7 @@ pub(super) fn project_row(s: &App, p: &Pal, server: &ServerKey, proj: &model::Pr
     let menu_open = s.popup.open_at(&menu);
     let (menu_id, ctx_id, menu_dir, ctx_dir, new_dir, dir) = (proj.id.clone(), proj.id.clone(), proj.directory.clone(), proj.directory.clone(), proj.directory.clone(), proj.directory.clone());
     let (menu_server, ctx_server, new_server, server) = (server.clone(), server.clone(), server.clone(), server.clone());
-    let surface = if active { p.layer3 } else { p.layer1 };
+    let surface = if active { p.layer2 } else { p.layer1 };
     // `pl-2`, two 20 pt buttons `gap-1`: the fade runs over the first 8.
     let actions_w = 8.0 + 20.0 + 4.0 + 20.0;
     let actions = row()
@@ -193,6 +224,9 @@ pub(super) fn project_row(s: &App, p: &Pal, server: &ServerKey, proj: &model::Pr
         .child(if menu_open || session_view::style::hover_none() { actions } else { actions.group_opacity(0.0, 1.0) });
     if active || menu_open {
         r = r.fill(surface);
+        if active {
+            r = r.child(el().absolute(0.0, 5.0).w(2.0).h(18.0).radius(1.0).fill(p.accent).a11y_hidden());
+        }
     }
     r
 }

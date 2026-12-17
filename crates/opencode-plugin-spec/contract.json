@@ -1766,6 +1766,7 @@
   ],
   "services": [
     { "name": "Sessions", "halves": ["window", "app"], "doc": "The sessions the app holds.", "members": [
+      { "name": "UsageHistory", "kind": "method", "sig": "(sessionId: string) -> { SessionUsage }", "doc": "Up to 128 reported steps in the active context, oldest first." },
       { "name": "Get", "kind": "method", "sig": "(sessionId: string) -> Session?", "doc": "A session by id." },
       { "name": "Routed", "kind": "method", "sig": "() -> Session?", "doc": "The session this window shows. Always nil in the app half." },
       { "name": "Open", "kind": "method", "sig": "() -> { Session }", "doc": "The sessions of open tabs." },

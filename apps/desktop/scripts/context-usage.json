@@ -1,0 +1,7 @@
+{
+  "events": [
+    { "t": 0.1, "type": "tap", "key": "plot-Added" },
+    { "t": 0.3, "type": "tap", "key": "plot-Cache" },
+    { "t": 0.5, "type": "mark", "name": "end" }
+  ]
+}

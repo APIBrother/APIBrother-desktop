@@ -239,7 +239,7 @@ impl ServiceName {
     /// Its methods, signals and fields, by name.
     pub fn members(self) -> &'static [&'static str] {
         match self {
-            Self::Sessions => &["Get", "Routed", "Open", "Changed", "RoutedChanged"],
+            Self::Sessions => &["UsageHistory", "Get", "Routed", "Open", "Changed", "RoutedChanged"],
             Self::Models => &["Get", "List", "SetBadges", "Changed"],
             Self::Server => &["RequestAsync", "Resource", "Invalidate", "OnEvent", "EncodeUri", "Version", "IsLocal", "IsLive", "CanWrite", "Connected"],
             Self::Servers => &["List", "Current", "Health", "Connect", "Changed"],

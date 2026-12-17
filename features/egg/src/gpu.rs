@@ -55,6 +55,13 @@ const TAG: u32 = 0x4547 << 16;
 pub const BACK: u32 = TAG | 1;
 pub const MID: u32 = TAG | 2;
 pub const FRONT: u32 = TAG | 3;
+pub const PROJECTS: u32 = TAG | 4;
+pub const CHAT: u32 = TAG | 5;
+
+pub fn matrix(mark: u32) -> rune::El {
+    rune::el().key("brocode-matrix").pin(Some(0.), Some(0.), Some(0.), Some(0.))
+        .effect(mark).inert().a11y_hidden()
+}
 
 pub fn is_mark(mark: u32) -> bool {
     mark & 0xFFFF_0000 == TAG
@@ -109,6 +116,17 @@ pub struct Scene {
 pub struct EggGpu {
     gpu: Option<Gpu>,
     scene: Scene,
+    matrix: Matrix,
+}
+
+#[derive(Default)]
+struct Matrix {
+    last: Option<rune::time::Instant>,
+    pointer: Option<(f32, f32)>,
+    phase: f32,
+    idle: f32,
+    mark: u32,
+    moving: bool,
 }
 
 struct Gpu {
@@ -160,6 +178,7 @@ struct SlotRes {
 }
 
 struct Buffer {
+    zoom: f32,
     buf: Option<wgpu::Buffer>,
     cap: u64,
     count: u32,
@@ -167,7 +186,7 @@ struct Buffer {
 
 impl Buffer {
     fn new() -> Buffer {
-        Buffer { buf: None, cap: 0, count: 0 }
+        Buffer { zoom: 0., buf: None, cap: 0, count: 0 }
     }
 
     fn upload(&mut self, f: &mut dyn EggFrame, bytes: &[u8], count: u32, label: &'static str) {
@@ -201,12 +220,25 @@ impl EggGpu {
     }
 
     pub fn animating(&self) -> bool {
-        animating()
+        self.matrix.moving || animating()
     }
 
     /// Builds and renders the egg's layers for this frame (and notes that frames draw on the GPU). False when no egg slot is on screen:
     /// everything the egg held on the GPU is let go.
     pub fn prepare<H: EggHost + 'static>(&mut self, f: &mut Frame<'_, H>) -> bool {
+        let m = &mut self.matrix;
+        let now = rune::time::Instant::now();
+        let dt = m.last.replace(now).map_or(0., |last| now.duration_since(last).as_secs_f32().min(0.1));
+        let pointer = f.rt.pointer();
+        if pointer != m.pointer {
+            m.idle = 0.;
+            m.pointer = pointer;
+        }
+        m.idle += dt;
+        m.moving = !f.rt.reduced_motion && m.idle < 15.;
+        if m.moving {
+            m.phase += dt * 0.61;
+        }
         self.prepare_inner(f)
     }
 
@@ -223,23 +255,52 @@ impl EggGpu {
     }
 
     fn prepare_frame(&mut self, f: &mut dyn EggFrame) -> bool {
-        // With no egg out, the app's frames pay one check here and nothing is held.
-        let Some(live) = f.egg().live.as_deref() else {
-            self.release();
-            return false;
-        };
-        let slots: Vec<(u32, [f32; 4], f32)> = f.instances().iter().filter(|i| i.params[1] == KIND_EFFECT).map(|i| (mark(i), i.rect, i.params[3])).filter(|(m, ..)| is_mark(*m)).collect();
-        if slots.is_empty() {
+        let slots: Vec<(u32, [f32; 4], f32)> = f.instances().iter()
+            .filter(|i| i.params[1] == KIND_EFFECT && is_mark(mark(i)))
+            .map(|i| (mark(i), i.rect, i.params[3])).collect();
+        let matrix = slots.iter().find(|s| matches!(s.0, PROJECTS | CHAT)).map_or(0, |s| s.0);
+        if matrix != self.matrix.mark {
+            self.matrix.idle = 0.;
+            self.matrix.mark = matrix;
+        }
+        self.matrix.moving &= matrix != 0;
+        let live = f.egg().live.as_deref();
+        if slots.is_empty() || (live.is_none() && matrix == 0) {
             self.release();
             return false;
         }
-        let pal = opencode_ui::palette::pal(live.geo.get().dark);
-        draw::scene(&mut self.scene, live, pal, &slots, live.clock);
+        if let Some(live) = live {
+            let pal = opencode_ui::palette::pal(live.geo.get().dark);
+            draw::scene(&mut self.scene, live, pal, &slots, live.clock);
+        }
+        let has_egg = live.is_some();
         let key = f.device_key();
         if self.gpu.as_ref().is_none_or(|g| g.key != key) {
             self.gpu = Some(Gpu::new(f.device(), key));
         }
         let Some(gpu) = self.gpu.as_mut() else { return false };
+        // One immutable vertex buffer per surface. The shader animates it from a single uniform.
+        for &(mark, rect, scale) in &slots {
+            if !matches!(mark, PROJECTS | CHAT) { continue; }
+            let chat = mark == CHAT;
+            let columns = ((if chat { rect[3] } else { rect[2] }) / (7. * scale.max(1.))).ceil().clamp(20., 400.) as u32;
+            let count = columns * 23 * if chat { 2 } else { 1 };
+            let res = gpu.slot(f.device(), mark);
+            if res.shapes.count == count && res.shapes.zoom == scale { continue; }
+            res.shapes.zoom = scale;
+            let mut dots = vec![[0_f32; 24]; count as usize];
+            for (index, shape) in dots.iter_mut().enumerate() {
+                let n = index as u32;
+                shape[0] = ((n / 23) % columns) as f32 / (columns - 1) as f32;
+                shape[1] = (n % 23) as f32 / 22. - 0.5;
+                shape[2] = (n / (columns * 23)) as f32;
+                shape[3] = if chat { 1. } else { 0. };
+                shape[10] = 9.;
+                shape[12] = scale.max(1.);
+            }
+            res.shapes.upload(f, bytemuck::cast_slice(&dots), count, "Brocode wave");
+        }
+        if !has_egg { return true; }
         for (n, at) in [self.scene.back, self.scene.front].into_iter().enumerate() {
             // A layer with nothing to draw this frame keeps its texture for the next.
             let Some(at) = at else { continue };
@@ -294,7 +355,16 @@ impl EggGpu {
         if res.shapes.count == 0 {
             return;
         }
-        let u = uniform([0.0; 4]);
+        let mut u = uniform([0.0; 4]);
+        if matches!(site.mark, PROJECTS | CHAT) {
+            let scale = i.params[3].max(1.);
+            let (x, y) = self.matrix.pointer.unwrap_or((-1000., -1000.));
+            u.flags[1] = self.matrix.phase;
+            u.flags[2] = x * scale;
+            u.flags[3] = y * scale;
+            u.dest = i.rect;
+
+        }
         if res.written != Some(u) {
             queue.write_buffer(&res.uniform, 0, bytemuck::bytes_of(&u));
             res.written = Some(u);

@@ -366,9 +366,10 @@ pub(super) fn landing(s: &App, p: &Pal) -> El {
     let key = runtime::active(s);
     let server = s.kernel.slots.get(&crate::projects::HOME_STATE).servers.iter().find(|v| v.key == *key).map(|v| v.label.as_str()).unwrap_or(key.as_str());
     let caption = match target { Start::New(p) => format!("{} · {server}", p.name), _ => server.to_owned() };
-    col().key("project-landing").w_full().h_full().grow(1.0).center().gap(12.0)
+    col().key("project-landing").child(crate::egg::gpu::matrix(crate::egg::gpu::PROJECTS)).w_full().h_full().grow(1.0).center().gap(12.0)
         .child(widgets::button(label, ButtonVariant::Neutral).disabled(matches!(target, Start::Loading)).on_press_tx(start).build(kit))
         .child(text(caption).font(UI).color(p.muted))
+        .children(super::projects::dashboard(s, p))
         .child(widgets::button(t!("project.browse.title"), ButtonVariant::Ghost).on_press_tx(open).build(kit))
 }
 
