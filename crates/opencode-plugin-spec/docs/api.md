@@ -139,6 +139,7 @@ The sessions the app holds. Halves: window, app.
 
 | Member | Type | Description |
 |---|---|---|
+| `:UsageHistory` | `(sessionId: string) -> { SessionUsage }` | Up to 128 reported steps in the active context, oldest first. |
 | `:Get` | `(sessionId: string) -> Session?` | A session by id. |
 | `:Routed` | `() -> Session?` | The session this window shows. Always nil in the app half. |
 | `:Open` | `() -> { Session }` | The sessions of open tabs. |
